@@ -7,7 +7,10 @@ import { PANEL_POD } from "./test/panel/constants.js";
 
 const sha = (t) => createHash("sha256").update(t).digest("hex");
 // Path-C (panel) pods: no OWNER_DID; a one-time grant decides the first passkey.
+// Panel pods verify registry-signed documents (/prove, /challenge) against the test registry authority key.
+const PANEL_REGISTRY_AUTHORITY_KEYS = await multikeyOfSeed(SEEDS.registryAuthority);
 const panelBindings = (kind, grant) => ({
+  REGISTRY_AUTHORITY_KEYS: PANEL_REGISTRY_AUTHORITY_KEYS,
   POD_ORIGIN: PANEL_POD.origin,
   APP_ENV: "prod",
   GRANT_KIND: kind,

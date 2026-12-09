@@ -26,7 +26,7 @@ export const LOG_CAP = 5000;
 export const LOG_DOMAIN_TAG = "basalmind-pod-log-v1";
 export const CHALLENGE_TAG = "basalmind-pod-challenge-v1";
 export const ROOT_BINDING_TAG = "basalmind-pod-root-binding-v1";
-export const PURPOSES = ["unlock", "register", "add_passkey", "register_add", "remove_passkey", "erase", "export"];
+export const PURPOSES = ["unlock", "register", "add_passkey", "register_add", "remove_passkey", "erase", "export", "holder"];
 // Shown at unlock until acknowledged.
 export const SECURITY_KINDS = ["passkey_added", "passkey_removed", "recovery_used", "code_changed"];
 
@@ -538,7 +538,7 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
 
   return {
     meta, appendLog, verifyLogChain, noteCodeVersion, issueChallenge, checkChallenge,
-    setupBegin, setupFinish, begin, unlockFinish, session, lock, ackSummary,
+    setupBegin, setupFinish, begin, unlockFinish, session, lock, ackSummary, verifyPasskeyAssertion,
     listPasskeys, removePasskey, addAssert, addFinish, status, grantFromEnv,
   };
 }

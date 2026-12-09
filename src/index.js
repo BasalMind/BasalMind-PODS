@@ -55,9 +55,11 @@ const ROUTES = [
   { method: "GET", re: /^\/facets$/, auth: "signed", mode: "legacy" },
   { method: "GET", re: new RegExp(`^/(panel|open)(?:/${FACET_SEG})?$`), auth: "static", mode: "panel", page: "panel" },
   { method: "GET", re: /^\/setup(\/add)?$/, auth: "static", mode: "panel", page: "setup" },
+  { method: "GET", re: /^\/prove$/, auth: "static", mode: "panel", page: "prove" },
   { method: "GET", re: /^\/assets\/[a-z0-9_]+\.(js|css)$/, auth: "static", mode: "panel", page: "asset" },
   { method: "POST", re: /^\/setup\/api\/(begin|finish|add\/begin|add\/assert|add\/finish)$/, auth: "setup", mode: "panel" },
   { method: "POST", re: /^\/panel\/api\/unlock\/(begin|finish)$/, auth: "unlock", mode: "panel" },
+  { method: "POST", re: /^\/prove\/api\/(begin|finish)$/, auth: "unlock", mode: "panel" },
   { method: "POST", re: /^\/panel\/api\/(lock|summary\/ack|passkeys\/remove\/begin|passkeys\/remove)$/, auth: "session", mode: "panel" },
   { method: "GET", re: /^\/panel\/api\/passkeys$/, auth: "session", mode: "panel" },
   { method: "GET", re: new RegExp(`^/panel/api/facet/${FACET_SEG}$`), auth: "session", mode: "panel" },
@@ -106,6 +108,8 @@ export function pageResponse(html, frameAncestors) {
 const PANEL_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/panel.js"></script></body></html>`;
 const SETUP_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/setup.js"></script></body></html>`;
 
+const PROVE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/prove.js"></script></body></html>`;
+
 function serveStatic(route, match, url, env) {
   if (route.page === "panel") {
     if (match[2] && !isPanelFacet(match[2])) return jsonResponse({ error: "not found" }, 404);
@@ -113,6 +117,7 @@ function serveStatic(route, match, url, env) {
     return pageResponse(PANEL_HTML, match[1] === "panel" ? appOrigin(env) : "'none'");
   }
   if (route.page === "setup") return pageResponse(SETUP_HTML, "'none'");
+  if (route.page === "prove") return pageResponse(PROVE_HTML, "'none'");
   if (url.pathname === "/assets/config.js") {
     const body = `export const APP_ORIGIN = ${JSON.stringify(appOrigin(env))};\nexport const UNDO_WINDOW_MS = ${UNDO_WINDOW_MS};\n`;
     return new Response(body, { headers: { ...BASE_HEADERS, "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } });
@@ -604,6 +609,39 @@ export class PodRoot extends DurableObject {
     return this.env.FACET_STORE.get(this.env.FACET_STORE.idFromName(facet));
   }
 
+  // The BasalMind-issued holder nonce: "<base64url payload>.<base64url sig>", signed by a registry
+  // authority key (the same keys /challenge accepts), so the service key only ever signs a holder
+  // statement BasalMind asked for. payload = {purpose: "genesis_holder", nonce, audience: <this pod's
+  // DID>, credential_id: <the genesis passkey>, binding_hash, expires_at}. A /challenge liveness
+  // document has no purpose field and is refused here.
+  async holderDocument(param) {
+    const owner = this.ownerDid();
+    if (owner === null) throw new PanelError(409, "not_set_up");
+    const dot = typeof param === "string" ? param.indexOf(".") : -1;
+    if (dot < 1 || param.length > 4096) throw new PanelError(400, "bad_holder_nonce");
+    let doc = null;
+    for (const key of this.registryAuthorityKeys()) {
+      try {
+        doc = await verifyAndParseDocument(param.slice(0, dot), param.slice(dot + 1), key);
+        break;
+      } catch {
+        // try the next authority key
+      }
+    }
+    const expiresMs = doc && typeof doc.expires_at === "string" ? Date.parse(doc.expires_at) : NaN;
+    const now = Date.now();
+    if (
+      !doc || doc.purpose !== "genesis_holder" || doc.audience !== owner ||
+      typeof doc.nonce !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(doc.nonce) ||
+      typeof doc.credential_id !== "string" || doc.credential_id.length < 1 || doc.credential_id.length > 400 ||
+      typeof doc.binding_hash !== "string" || !/^[0-9a-f]{64}$/.test(doc.binding_hash) ||
+      !(expiresMs > now) || expiresMs > now + CHALLENGE_MAX_LIFETIME_MS
+    ) {
+      throw new PanelError(401, "bad_holder_nonce");
+    }
+    return doc;
+  }
+
   // Panel + setup API (path C). Errors map to {error: code}; never a value.
   buildPanelRoutes(app) {
     const P = this.panel;
@@ -645,6 +683,24 @@ export class PodRoot extends DurableObject {
     app.post("/setup/api/add/finish", wrap((c, b) => P.addFinish(b)));
     app.post("/panel/api/unlock/begin", wrap(() => P.begin("unlock")));
     app.post("/panel/api/unlock/finish", wrap((c, b) => P.unlockFinish(b, "frame")));
+    // Genesis holder proof (BL#20357, BasalMind decision 2026-11-20): one Face ID tap with the pod's FIRST
+    // passkey before BasalMind issues the first certificate. Top-level /prove page only (never framed).
+    app.post("/prove/api/begin", wrap(async (c, b) => {
+      const doc = await this.holderDocument(b.nonce);
+      return { ...(await P.begin("holder", doc.nonce)), credential_id: doc.credential_id };
+    }));
+    app.post("/prove/api/finish", wrap(async (c, b) => {
+      const doc = await this.holderDocument(b.nonce);
+      if (b.assertion?.credential_id !== doc.credential_id) throw new PanelError(401, "assertion_failed");
+      await P.verifyPasskeyAssertion(b.assertion, "holder", "top", doc.nonce);
+      const owner = this.ownerDid();
+      const signature = await this.serviceKey.sign(
+        new TextEncoder().encode(JSON.stringify([HOLDER_DOMAIN_TAG, doc.nonce, owner, doc.credential_id, doc.binding_hash])),
+      );
+      await P.appendLog("holder_proof", doc.credential_id.slice(0, 6), {});
+      const fragment = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ nonce: doc.nonce, signature: bytesToBase64Url(signature) })));
+      return { return_url: `${appOrigin(this.env)}/account?space=holder#holder=${fragment}` };
+    }));
     app.post("/panel/api/lock", sess((c, b, s) => P.lock(s)));
     app.post("/panel/api/summary/ack", sess(() => P.ackSummary()));
     app.get("/panel/api/passkeys", sess((c, b, s) => P.listPasskeys(s)));
@@ -689,6 +745,7 @@ function isWebvhDid(value) {
 const LIVENESS_DOMAIN_TAG = "basalmind-pod-service-liveness-v1";
 // A registry-signed challenge may not be valid for longer than this.
 const CHALLENGE_MAX_LIFETIME_MS = 10 * 60 * 1000;
+const HOLDER_DOMAIN_TAG = "basalmind-pod-genesis-holder-v1";
 
 const POD_ROOT_TABLES = {
   facet_directory: {

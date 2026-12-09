@@ -12,7 +12,7 @@ import { PANEL_FACETS } from "../schema/dist/bundle.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "src", "panel_assets.generated.js");
-const SOURCES = ["panel.js", "panel.css", "setup.js", "labels.js", "did_genesis.js", "b64u.js"];
+const SOURCES = ["panel.js", "panel.css", "setup.js", "prove.js", "labels.js", "did_genesis.js", "b64u.js"];
 
 export function buildAssets() {
   const files = {};
