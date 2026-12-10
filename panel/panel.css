@@ -75,3 +75,8 @@ input[type="text"] { font: inherit; color: var(--text); background: var(--surfac
 .footer { display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 8px; flex: none; }
 .dev { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 0.6rem 0.9rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* BL#21754: the pod's bare address ("/"), a plain landing page with one link back to BasalMind. */
+.home { height: auto; max-width: 32rem; margin: 0 auto; padding: 3rem 1.25rem; }
+.home h1 { margin-bottom: 1rem; }
+.home-link { display: inline-block; padding: 0.6rem 1rem; border-radius: var(--r-btn); background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
+.home-link:focus-visible { outline: 2px solid var(--heading); outline-offset: 2px; }
