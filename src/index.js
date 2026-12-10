@@ -56,6 +56,8 @@ const ROUTES = [
   { method: "GET", re: new RegExp(`^/(panel|open)(?:/${FACET_SEG})?$`), auth: "static", mode: "panel", page: "panel" },
   { method: "GET", re: /^\/setup(\/add)?$/, auth: "static", mode: "panel", page: "setup" },
   { method: "GET", re: /^\/prove$/, auth: "static", mode: "panel", page: "prove" },
+  // BL#21754: the bare address. Cloudflare's "Your site is live" page links here right after the claim; a 404 read as a failed claim.
+  { method: "GET", re: /^\/$/, auth: "static", mode: "panel", page: "home" },
   { method: "GET", re: /^\/assets\/[a-z0-9_]+\.(js|css)$/, auth: "static", mode: "panel", page: "asset" },
   { method: "POST", re: /^\/setup\/api\/(begin|finish|add\/begin|add\/assert|add\/finish)$/, auth: "setup", mode: "panel" },
   { method: "POST", re: /^\/panel\/api\/unlock\/(begin|finish)$/, auth: "unlock", mode: "panel" },
@@ -110,7 +112,16 @@ const SETUP_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><
 
 const PROVE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/prove.js"></script></body></html>`;
 
+// BL#21754: a plain landing page at "/" -- the product name, what this address is, and a link back to BasalMind. Built only from the
+// app origin (APP_ENV): no script, no cookie, nothing from the pod's state (no DID, no grant, no ids). Inline <style> is not allowed by
+// the CSP, so it uses the panel stylesheet like every other page.
+function homeHtml(env) {
+  const app = `${appOrigin(env)}/`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app" class="home"><h1>BasalMind</h1><p>This is your private space. It runs on your own Cloudflare account and keeps your data there.</p><p>To set it up or use it, go back to BasalMind.</p><p><a class="home-link" href="${app}">Go to BasalMind</a></p></main></body></html>`;
+}
+
 function serveStatic(route, match, url, env) {
+  if (route.page === "home") return pageResponse(homeHtml(env), "'none'");
   if (route.page === "panel") {
     if (match[2] && !isPanelFacet(match[2])) return jsonResponse({ error: "not found" }, 404);
     // /panel is framed by the app origin only; /open is the same code top-level.

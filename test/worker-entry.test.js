@@ -19,6 +19,10 @@ describe("top-level Worker entry -- KNOWN_ROUTES cheap-reject", () => {
     expect(body.setup_complete).toBe(true);
   });
 
+  it("the bare address is a panel-pod page only: a legacy (path A) pod still 404s at / (BL#21754)", async () => {
+    expect((await SELF.fetch("http://pod/")).status).toBe(404);
+  });
+
   it("an unknown path 404s from the Worker itself, before any DO hop", async () => {
     const res = await SELF.fetch("http://pod/this-path-does-not-exist");
     expect(res.status).toBe(404);
