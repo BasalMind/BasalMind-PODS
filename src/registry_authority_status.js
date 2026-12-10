@@ -53,11 +53,31 @@ const BASE58BTC_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrst
 // already uses for did:webvh keys elsewhere in this system.
 export const REGISTRY_AUTHORITY_PUBLIC_KEY_MULTIKEY = "z6MkjZ7xczHpvek2TspyHVjbAjoZxZZ7VGqgXH71NpPawN6h";
 
+// BL#21769 (2026-12-11): STAGING has its own registry-authority key (BL#21755/21756), so a staging-signed
+// challenge, holder nonce or status document never verifies on a prod pod. Registered on the staging
+// database only (core migration 2963), key_id='gcp-kms-registry-authority-staging-v1', KMS key ring
+// basalmind-registry-authority-staging. Same multikey encoding as the prod key above.
+export const REGISTRY_AUTHORITY_STAGING_PUBLIC_KEY_MULTIKEY = "z6Mkv9SpjoaAbDHjqtv2sF7xSDBccHCNDwCGxCKH5s5dCj4h";
+
 // Corrected 2026-09-01 -- this previously said basaltribe.com, which is
 // not a real live domain. BasalTribe's main.py is actually served under
 // app.basalmind.com (confirmed live via nginx sites-enabled), the same
 // domain the rest of the account/onboarding stepper UI lives on.
 const DEFAULT_STATUS_URL = "https://app.basalmind.com/pod/status";
+const STAGING_STATUS_URL = "https://app-staging.basalmind.com/pod/status";
+
+// The registry authority this pod trusts, chosen by its APP_ENV binding (set once by the provisioner,
+// never derived from a request). Exactly ONE key and ONE status URL: "staging" -> the staging authority,
+// anything else (prod, unset, unknown, test) -> the prod authority. Fails toward prod, never trusts both.
+// APP_ENV is the pod owner's own Worker var after the claim: an owner who flips it only changes which
+// BasalMind authority HIS pod believes about itself. BasalMind prod never relies on it: prod checks
+// liveness and holder answers against nonces it issued and bound itself, issues certificates server-side,
+// and its key table never holds the staging key id.
+export function registryAuthorityFor(appEnv) {
+  return appEnv === "staging"
+    ? { publicKeyMultikey: REGISTRY_AUTHORITY_STAGING_PUBLIC_KEY_MULTIKEY, statusUrl: STAGING_STATUS_URL }
+    : { publicKeyMultikey: REGISTRY_AUTHORITY_PUBLIC_KEY_MULTIKEY, statusUrl: DEFAULT_STATUS_URL };
+}
 
 // Bounded Fable review, 2026-09-01, finding 3: an unresponsive registry
 // endpoint would otherwise stall a "new"-context check (on the live
@@ -116,8 +136,8 @@ function base64UrlToBytes(b64url) {
 
 // Exported for tests -- production callers always go through
 // verifyAndParseDocument(), never construct/skip verification themselves.
-export function _decodeAuthorityPublicKey() {
-  return decodeEd25519Multikey(REGISTRY_AUTHORITY_PUBLIC_KEY_MULTIKEY);
+export function _decodeAuthorityPublicKey(multikey = REGISTRY_AUTHORITY_PUBLIC_KEY_MULTIKEY) {
+  return decodeEd25519Multikey(multikey);
 }
 
 // Verifies `signature` against the EXACT bytes `payload` decodes to --
