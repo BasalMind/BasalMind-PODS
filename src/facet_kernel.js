@@ -27,7 +27,7 @@ import { evaluatePolicy, recordPresentedReceipt } from "./policy.js";
 import { RequestAuthHeaderSchema } from "./schemas.js";
 import { describeRequest, BodyTooLarge } from "./signed_request.js";
 import { createScopedQuery, ScopeDenied } from "./scoped_query.js";
-import { getStanding, isBlocked, deriveBanScope } from "./registry_authority_status.js";
+import { getStanding, isBlocked, deriveBanScope, registryAuthorityFor } from "./registry_authority_status.js";
 
 const MAX_PRESENTED_RECEIPTS = 200; // same cap PodRoot uses -- storage-management, not a shape concern
 
@@ -51,7 +51,9 @@ const identityHeaderHook = (result, c) => {
 //   choke point may touch for non-owner principals (scoped_query.js).
 // Returns { requirePolicy, protectedRoute }, bound to this one DO's own
 // storage and owner -- never shared across DO instances or DO classes.
-export function createFacetKernel({ sql, getOwnerDid, verifyRequest, ensureReady, tables = {} }) {
+export function createFacetKernel({ sql, getOwnerDid, verifyRequest, ensureReady, tables = {}, appEnv }) {
+  // BL#21769: the registry authority (key + status URL) for this pod's APP_ENV -- see registryAuthorityFor().
+  const authority = registryAuthorityFor(appEnv);
   const scopedQuery = createScopedQuery({ sql, tables });
 
   // See PodRoot's own historical doc comment (git blame index.js) for the
@@ -101,7 +103,7 @@ export function createFacetKernel({ sql, getOwnerDid, verifyRequest, ensureReady
 
       const isOwner = principalDid === owner;
       const banScope = deriveBanScope(action, isOwner);
-      const standing = await getStanding(sql, principalDid, { context: "new" });
+      const standing = await getStanding(sql, principalDid, { context: "new", ...authority });
       if (isBlocked(standing, banScope)) {
         return c.json({ error: "forbidden", reason: `standing-restricted:${banScope}` }, 403);
       }

@@ -6,7 +6,7 @@ import { PolicyGrantSchema } from "./schemas.js";
 import {
   setupStatusCacheTable,
   verifyAndParseDocument,
-  REGISTRY_AUTHORITY_PUBLIC_KEY_MULTIKEY,
+  registryAuthorityFor,
 } from "./registry_authority_status.js";
 import { createFacetKernel } from "./facet_kernel.js";
 import { setupNonceTable, verifySignedRequest, describeRequest, readBodyCapped, BodyTooLarge, DEFAULT_MAX_BODY_BYTES, AUTH_HEADER_NAMES } from "./signed_request.js";
@@ -211,6 +211,7 @@ export class PodRoot extends DurableObject {
       getOwnerDid: () => this.ownerDid(),
       verifyRequest: (desc) => this.verifyRequest(desc),
       tables: POD_ROOT_TABLES,
+      appEnv: env?.APP_ENV,
     });
     this.requirePolicy = kernel.requirePolicy;
     this.protectedRoute = kernel.protectedRoute;
@@ -417,7 +418,7 @@ export class PodRoot extends DurableObject {
     if (typeof raw === "string" && raw.trim() !== "") {
       return raw.split(",").map((k) => k.trim()).filter(Boolean);
     }
-    return [REGISTRY_AUTHORITY_PUBLIC_KEY_MULTIKEY];
+    return [registryAuthorityFor(this.env?.APP_ENV).publicKeyMultikey];
   }
 
   buildApp() {
