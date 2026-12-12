@@ -230,7 +230,7 @@ describe("facet framework (FacetStore)", () => {
     const op = allergy("peanuts", "Severe", { reaction: "hives" });
     const w = await call("/panel/api/facet/health/ops", { token, body: { receipt_id: receipt, ops: [op] } });
     expect(w.status, w.text).toBe(200);
-    expect(w.json.leave_out_text).toBeNull();
+    expect("leave_out_text" in w.json).toBe(false);      // release 1: no answer carries a list word
     const again = await call("/panel/api/facet/health/ops", { token, body: { receipt_id: receipt, ops: [op] } });
     expect(again.json).toEqual(w.json);
     const clash = await call("/panel/api/facet/health/ops", { token, body: { receipt_id: receipt, ops: [allergy("milk")] } });
@@ -269,23 +269,32 @@ describe("facet framework (FacetStore)", () => {
     list = (await call("/panel/api/facet/health", { method: "GET", token })).json.lists.allergies;
     expect(list.map((i) => [i.id, i.substance, i.severity])).toEqual([[add.id, "shellfish", "Mild"]]);
   });
-  it("leave-out: only on an allergy, only <= 60 chars, and Undo hands it back for removal", async () => {
+  it("release 1 (BL#21901): leave_out is refused, and no answer ever carries a list word -- not a retry, not an undo of an older tick", async () => {
     const { token } = await ready();
+    const refused = await call("/panel/api/facet/health/ops", { token, body: { receipt_id: uuid(), ops: [allergy("sesame")], leave_out: true } });
+    expect(refused.status).toBe(400);
+    expect(refused.json.error).toBe("leave_out_not_allowed");
+    expect((await call("/panel/api/facet/health", { method: "GET", token })).json.lists.allergies).toEqual([]);      // nothing written
+    // a receipt an OLDER (0.1.1) panel wrote with the tick: its word is dropped on the next write and never handed back
     const rid = uuid();
-    const w = await call("/panel/api/facet/health/ops", { token, body: { receipt_id: rid, ops: [allergy("sesame")], leave_out: true } });
-    expect(w.json.leave_out_text).toBe("sesame");
+    const op = allergy("sesame");
+    const store = env.FACET_STORE.get(env.FACET_STORE.idFromName("health"));
+    const w = await call("/panel/api/facet/health/ops", { token, body: { receipt_id: rid, ops: [op] } });
+    expect(w.status).toBe(200);
+    await runInDurableObject(store, (inst) => inst.sql("UPDATE facet_receipts SET leave_out_text = 'sesame' WHERE receipt_id = ?", rid));
+    const again = await call("/panel/api/facet/health/ops", { token, body: { receipt_id: rid, ops: [op] } });
+    expect(again.json).toEqual({ receipt_id: rid, op_ids: w.json.op_ids });
     const u = await call("/panel/api/facet/health/undo", { token, body: { receipt_id: rid } });
-    expect(u.json.leave_out_text).toBe("sesame");
-    const long = await call("/panel/api/facet/health/ops", { token, body: { receipt_id: uuid(), ops: [allergy("x".repeat(61))], leave_out: true } });
-    expect(long.json.error).toBe("leave_out_too_long");
-    const med = { op: "add", list: "medications", id: uuid(), value: { name: "aspirin" } };
-    expect((await call("/panel/api/facet/health/ops", { token, body: { receipt_id: uuid(), ops: [med], leave_out: true } })).json.error).toBe("leave_out_not_allowed");
+    expect(u.status).toBe(200);
+    expect("leave_out_text" in u.json).toBe(false);
+    const words = await runInDurableObject(store, (inst) => [...inst.sql("SELECT 1 FROM facet_receipts WHERE leave_out_text IS NOT NULL")].length);
+    expect(words).toBe(0);
   });
   it("after the Undo window the stored value copies are purged and Undo answers 410", async () => {
     const { token } = await ready();
     const rid = uuid();
     const op = allergy("kiwi");
-    await call("/panel/api/facet/health/ops", { token, body: { receipt_id: rid, ops: [op], leave_out: true } });
+    await call("/panel/api/facet/health/ops", { token, body: { receipt_id: rid, ops: [op] } });
     await call("/panel/api/facet/health/ops", { token, body: { receipt_id: uuid(), ops: [{ op: "remove", list: "allergies", id: op.id }] } });
     const store = env.FACET_STORE.get(env.FACET_STORE.idFromName("health"));
     await runInDurableObject(store, (inst) => {

@@ -6,7 +6,8 @@ Setup once (macOS):
 Commands:
     ~/.pod-release/bin/python yubikey_sign.py pubkey
         prints the public key of PIV slot 9c as 64 hex characters (this is what gets pinned)
-    ~/.pod-release/bin/python yubikey_sign.py sign manifest.json
+    ~/.pod-release/bin/python yubikey_sign.py sign manifest.json [--expect-payload-sha256 HEX --expect-manifest-sha256 HEX]
+        with the two --expect flags (the frozen hashes the release owner sends you), refuses before the PIN unless BOTH match;
         shows what is being signed, refuses unless the CI signature (ci-1) verifies, asks for the
         PIN, waits for a touch, checks the new signature against the YubiKey's own public key, and
         prints the signature (128 hex characters) to paste back. The manifest file is not changed.
@@ -16,6 +17,8 @@ The bytes signed are exactly release.mjs signingPayload():
 (the same canonical JSON as schema/canonical.js and core's pod_release.canonical_json).
 Nothing secret is printed; the private key never leaves the YubiKey.
 """
+from __future__ import annotations
+
 import getpass
 import hashlib
 import json
@@ -61,6 +64,25 @@ def check_manifest(manifest: dict, ci_pubkey_hex: str = CI_PUBKEY_HEX) -> bytes:
     return payload
 
 
+def unsigned_manifest_sha256(manifest: dict) -> str:
+    """sha256 of the manifest exactly as release.mjs build writes it (signatures empty, 2-space JSON, trailing newline): the frozen manifest hash."""
+    unsigned = {k: ([] if k == "signatures" else v) for k, v in manifest.items()}
+    return hashlib.sha256((json.dumps(unsigned, indent=2, ensure_ascii=False) + "\n").encode("utf-8")).hexdigest()
+
+
+def check_frozen(manifest: dict, payload: bytes, expect_payload: str | None, expect_manifest: str | None) -> None:
+    """Refuses (SystemExit) unless the payload and the unsigned manifest hash to the frozen values. Both or neither."""
+    if (expect_payload is None) != (expect_manifest is None):
+        raise SystemExit("give both --expect-payload-sha256 and --expect-manifest-sha256, or neither")
+    if expect_payload is None:
+        return
+    got_p, got_m = hashlib.sha256(payload).hexdigest(), unsigned_manifest_sha256(manifest)
+    if got_p != expect_payload.strip().lower() or got_m != expect_manifest.strip().lower():
+        raise SystemExit(f"refused: not the frozen release. payload sha256 {got_p} (expected {expect_payload}); "
+                         f"manifest sha256 {got_m} (expected {expect_manifest}). Do not sign; ask for a rebuild and a new freeze.")
+    print("frozen hashes: payload and manifest both match.")
+
+
 def _public_hex(public_key) -> str:
     from cryptography.hazmat.primitives import serialization
     return public_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
@@ -95,11 +117,12 @@ def cmd_pubkey() -> None:
         print(_public_hex(meta.public_key))
 
 
-def cmd_sign(path: str) -> None:
+def cmd_sign(path: str, expect_payload: str | None = None, expect_manifest: str | None = None) -> None:
     from yubikit.piv import KEY_TYPE, SLOT, PivSession
     with open(path, encoding="utf-8") as fh:
         manifest = json.load(fh)
     payload = check_manifest(manifest)
+    check_frozen(manifest, payload, expect_payload, expect_manifest)
     modules = (manifest.get("worker") or {}).get("modules") or []
     print(f"release {manifest.get('release')}  spec {manifest.get('spec_cid')}")
     print(f"{len(modules)} worker module(s), {len(manifest.get('panel_assets') or {})} panel asset(s), "
@@ -127,10 +150,13 @@ def cmd_sign(path: str) -> None:
 def main(argv) -> None:
     if argv[:1] == ["pubkey"] and len(argv) == 1:
         cmd_pubkey()
-    elif argv[:1] == ["sign"] and len(argv) == 2:
-        cmd_sign(argv[1])
+    elif argv[:1] == ["sign"] and len(argv) in (2, 6):
+        opts = dict(zip(argv[2::2], argv[3::2]))
+        if len(argv) == 6 and set(opts) != {"--expect-payload-sha256", "--expect-manifest-sha256"}:
+            raise SystemExit("usage: yubikey_sign.py sign <manifest.json> --expect-payload-sha256 HEX --expect-manifest-sha256 HEX")
+        cmd_sign(argv[1], opts.get("--expect-payload-sha256"), opts.get("--expect-manifest-sha256"))
     else:
-        raise SystemExit("usage: yubikey_sign.py pubkey | sign <manifest.json>")
+        raise SystemExit("usage: yubikey_sign.py pubkey | sign <manifest.json> [--expect-payload-sha256 HEX --expect-manifest-sha256 HEX]")
 
 
 if __name__ == "__main__":

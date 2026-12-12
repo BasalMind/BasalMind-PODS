@@ -267,7 +267,7 @@ async def common(engine, browser):
         rec(engine, f"8b {p_} framed even by app origin is blocked", (not loaded) and not raw, f"frames={info} console={[l[:140] for l in logs if 'rame' in l or 'CSP' in l or 'Content Security' in l]}")
     if engine == "chromium":
         return
-    for s in ("1 setup (create key)", "2 unlock/summary/list", "3 add+undo allergy", "4 prefill", "5e rogue lock/prefill on unlocked panel", "6 host lock", "7 add device"):
+    for s in ("1 setup (create key)", "2 unlock/summary/list", "3 add+undo allergy", "4 inbound text ignored", "5e rogue lock/text on unlocked panel", "6 host lock", "7 add device"):
         rec(engine, f"A{s}", "NOT TESTED", f"passkey: NOT TESTED in {engine} (no virtual authenticator)")
 
 
@@ -360,53 +360,61 @@ async def chromium_full(browser):
         {"type": "ready", "v": 1} in msgs and {"type": "state", "state": "unlocked"} in msgs and set(hs) <= HEIGHTS,
         f"messages={json.dumps(msgs)}")
 
-    # ---- 3 add allergy
+    # ---- 3 add allergy (release 1, medical-safety-fixes-1: no tick, nothing but ids leaves the pod; S3 + S5 shown under Allergies)
+    try:
+        lt = await frame.inner_text("#app")
+        rec(E, "3n S3 first sentence + S5 under Allergies, never 'No known allergies'",
+            "This list does not change your meal ideas or vendor meals." in lt
+            and "Your own notes. They may be incomplete and are not a medical record. An empty list does not mean no allergies." in lt
+            and "no known allergies" not in lt.lower(), repr(lt[:400]))
+    except Exception as e:
+        rec(E, "3n S3 + S5 shown", False, repr(e)[:300])
     await frame.click("#add")
+    rec(E, "3t the allergy form has no leave-out tick", await frame.query_selector("#f_tick") is None, "")
     await frame.fill("#f_substance", "peanuts")
     await frame.click("[data-field=severity][data-value=Severe]")
-    await frame.check("#f_tick")
     n0 = len(await page.evaluate("window.__msgs"))
     await frame.click("#save")
     try:
         await frame.wait_for_selector("#undo", timeout=10000)
         rtxt = await frame.inner_text(".receipt")
-        await wait_msg(page, "m => m.type === 'copy_leave_out'", 5000)
+        await asyncio.sleep(1.5)
         new = [x["m"] for x in (await page.evaluate("window.__msgs"))][n0:]
         saved = [m for m in new if m["type"] == "saved"]
-        cl = [m for m in new if m["type"] == "copy_leave_out"]
-        rec(E, "3a receipt copy + saved + copy_leave_out{peanuts}",
-            rtxt.strip() == "Saved to your private health notes and your food leave-outs. Undo" and len(saved) == 1 and saved[0]["facet"] == "health" and cl == [{"type": "copy_leave_out", "text": "peanuts"}],
+        rec(E, "3a receipt 'Saved to your health notes.' + saved{ids only}, no text message",
+            rtxt.strip() == "Saved to your health notes. Undo" and len(saved) == 1 and saved[0]["facet"] == "health"
+            and not any("text" in m for m in new) and "peanuts" not in json.dumps(new),
             f"receipt={rtxt!r}; new messages={json.dumps(new)}")
     except Exception as e:
-        rec(E, "3a receipt copy + saved + copy_leave_out", False, f"{e!r} err={await frame.inner_text('#app')!r}")
+        rec(E, "3a receipt + saved", False, f"{e!r} err={await frame.inner_text('#app')!r}")
     n1 = len(await page.evaluate("window.__msgs"))
     await frame.click("#undo")
     try:
         await poll(frame, "document.querySelector('.receipt').textContent.startsWith('Undone')", 10000)
-        await wait_msg(page, "m => m.type === 'remove_leave_out'", 5000)
+        await asyncio.sleep(1.5)
         new = [x["m"] for x in (await page.evaluate("window.__msgs"))][n1:]
-        rec(E, "3b Undo -> undone + remove_leave_out{peanuts}",
-            any(m["type"] == "undone" for m in new) and {"type": "remove_leave_out", "text": "peanuts"} in new,
+        rec(E, "3b Undo -> undone{ids only}, no text message",
+            any(m["type"] == "undone" for m in new) and not any("text" in m for m in new) and "peanuts" not in json.dumps(new),
             f"receipt={(await frame.inner_text('.receipt'))!r}; new messages={json.dumps(new)}")
     except Exception as e:
         rec(E, "3b Undo", False, repr(e)[:300])
 
-    # ---- 4 prefill
+    # ---- 4 an old-style text-filling message from the page is IGNORED (release 1: no text comes into the panel)
     n_msgs = len(await page.evaluate("window.__msgs"))
     n_req = len(reqs)
     await page.evaluate("window.__host.post({type:'prefill', facet:'health', list:'allergies', field:'substance', text:'shellfish'})")
     try:
-        await poll(frame, "!!document.getElementById('f_substance') && document.getElementById('f_substance').value === 'shellfish'", 5000)
-        await asyncio.sleep(1)
+        await asyncio.sleep(2)
+        val = await frame.evaluate("(document.getElementById('f_substance')||{}).value || ''")
         new = [x["m"] for x in (await page.evaluate("window.__msgs"))][n_msgs:]
         new_reqs = reqs[n_req:]
-        posts = [r for r in new_reqs if r["m"] == "POST"]
-        rec(E, "4 prefill fills field, no saved, no POST", not any(m["type"] == "saved" for m in new) and not posts,
-            f"f_substance='shellfish'; new host messages={json.dumps(new)}; requests since prefill={[(r['m'], r['u'].replace(POD,'')) for r in new_reqs]}")
+        rec(E, "4 inbound text message ignored: no form filled, no message, no request",
+            val != "shellfish" and not any(m["type"] == "saved" for m in new) and not new_reqs,
+            f"f_substance={val!r}; new host messages={json.dumps(new)}; requests={[(r['m'], r['u'].replace(POD,'')) for r in new_reqs]}")
     except Exception as e:
-        rec(E, "4 prefill fills field", False, repr(e)[:300])
+        rec(E, "4 inbound text ignored", False, repr(e)[:300])
 
-    # ---- 5e rogue lock / prefill against the unlocked panel
+    # ---- 5e rogue lock / text against the unlocked panel
     try:
         n_msgs = len(await page.evaluate("window.__msgs"))
         pop = await open_popup(page, f"{THIRD}/host.html?mode=none")
@@ -416,10 +424,10 @@ async def chromium_full(browser):
         await rogue_send(pop2, {"type": "prefill", "facet": "health", "list": "allergies", "field": "substance", "text": "ROGUE2"})
         await rogue_send(pop2, {"type": "lock"})
         await asyncio.sleep(1)
-        val = await frame.evaluate("(document.getElementById('f_substance')||{}).value")
+        val = await frame.evaluate("(document.getElementById('f_substance')||{}).value || ''")
         new = [x["m"] for x in (await page.evaluate("window.__msgs"))][n_msgs:]
-        rec(E, "5e rogue prefill+lock (other origin, and app-origin non-parent source) ignored by unlocked panel",
-            val == "shellfish" and not any(m["type"] == "state" for m in new), f"field value={val!r}; host messages since={json.dumps(new)}")
+        rec(E, "5e rogue text+lock (other origin, and app-origin non-parent source) ignored by unlocked panel",
+            "ROGUE" not in val and not any(m["type"] == "state" for m in new), f"field value={val!r}; host messages since={json.dumps(new)}")
         await pop.close(); await pop2.close()
     except Exception as e:
         rec(E, "5e rogue sender vs unlocked panel", False, repr(e)[:300])

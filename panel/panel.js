@@ -9,7 +9,6 @@ import { toB64u, fromB64u } from "/assets/b64u.js";
 const FRAMED = window.parent !== window;
 const TIMEOUT_MS = 3000;
 const HEIGHTS = { locked: 320, list: 560, form: 720 };
-const LEAVE_OUT_MAX = 60;
 const NAME_RE = /^[a-z][a-z0-9_]{1,31}$/;
 const FIELD_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const EVENT_TEXT = {
@@ -18,6 +17,13 @@ const EVENT_TEXT = {
   recovery_used: "Recovery was used.",
   code_changed: "Your space was updated to a new version.",
 };
+
+// Medical statements shown inside the pod (BasalMind medical_statements.py S3 first sentence, S5; Fable medical policy rows 2 + 4). Fixed text only.
+// Release 1 (medical-safety-fixes-1): the pod's lists change nothing outside the pod. An empty list is never shown as a claim of having none.
+export const S3_POD = "This list does not change your meal ideas or vendor meals.";
+export const S5 = "Your own notes. They may be incomplete and are not a medical record. An empty list does not mean no allergies.";
+export const S5_MEDICATIONS = "Your own notes. They may be incomplete and are not a medical record. An empty list does not mean no medications.";
+const LIST_NOTES = { health: { allergies: [S3_POD, S5], medications: [S5_MEDICATIONS] } };
 
 let token = null; // session token: this variable only
 const S = {
@@ -31,7 +37,6 @@ const S = {
   form: null,
   retry: null,
   msg: "",
-  pendingPrefill: null,
 };
 let lastHeight = null;
 let undoTimer = null;
@@ -59,16 +64,6 @@ function keysAre(o, keys) {
 }
 function parseIn(d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return null;
-  if (d.type === "prefill") {
-    if (!keysAre(d, ["type", "facet", "list", "field", "text"])) return null;
-    if (!isStr(d.facet, 2, 32) || !NAME_RE.test(d.facet)) return null;
-    if (!isStr(d.list, 1, 64) || !FIELD_RE.test(d.list)) return null;
-    if (!isStr(d.field, 1, 64) || !FIELD_RE.test(d.field)) return null;
-    if (typeof d.text !== "string") return null;
-    const t = d.text.trim();
-    if (t.length < 1 || t.length > 500) return null;
-    return { type: "prefill", facet: d.facet, list: d.list, field: d.field, text: t };
-  }
   if (d.type === "show") {
     const keys = "list" in d ? ["type", "facet", "list"] : ["type", "facet"];
     if (!keysAre(d, keys)) return null;
@@ -77,10 +72,6 @@ function parseIn(d) {
     return { type: "show", facet: d.facet, list: d.list };
   }
   if (d.type === "lock") return keysAre(d, ["type"]) ? { type: "lock" } : null;
-  if (d.type === "leave_out_result") {
-    if (!keysAre(d, ["type", "ok"]) || typeof d.ok !== "boolean") return null;
-    return { type: "leave_out_result", ok: d.ok };
-  }
   return null;
 }
 
@@ -89,10 +80,9 @@ window.addEventListener("message", (event) => {
   if (event.origin !== APP_ORIGIN || event.source !== window.parent) return;
   const m = parseIn(event.data);
   if (!m) return;
-  if (m.type === "prefill") onPrefill(m);
-  else if (m.type === "show") onShow(m);
+  // Release 1 (medical-safety-fixes-1): no inbound text at all -- the old text-filling message is removed (no live sender); only show and lock come in.
+  if (m.type === "show") onShow(m);
   else if (m.type === "lock") doLock();
-  else if (m.type === "leave_out_result") onLeaveOutResult(m.ok);
 });
 
 function onShow(m) {
@@ -107,45 +97,6 @@ function onShow(m) {
     if (changed || !S.data || S.data.facet !== m.facet) loadFacet();
     else setView("list");
   } else render();
-}
-
-function onPrefill(m) {
-  if (m.facet !== S.facet) return;
-  const spec = FACETS[m.facet] && FACETS[m.facet].lists[m.list];
-  if (!spec) return;
-  const f = spec.fields.find((x) => x.name === m.field);
-  if (!f) return;
-  if (!token) {
-    S.pendingPrefill = m; // applied after the person unlocks; never saved
-    return;
-  }
-  applyPrefill(m, f);
-}
-function applyPrefill(m, f) {
-  let value = m.text;
-  if (f.type === "enum") {
-    if (!f.values.includes(value)) return;
-  } else if (f.max && value.length > f.max) value = value.slice(0, f.max);
-  if (S.view === "form" && S.form && S.form.list === m.list && S.form.mode === "add") {
-    S.form.values[m.field] = value;
-    const inp = document.querySelector('[data-field="' + m.field + '"]');
-    if (inp && inp.tagName === "INPUT") {
-      inp.value = value;
-      inp.dispatchEvent(new Event("input"));
-    } else render();
-    return;
-  }
-  S.list = m.list;
-  S.form = newForm(m.list, "add", null);
-  S.form.values[m.field] = value;
-  setView("form");
-}
-
-function onLeaveOutResult(ok) {
-  const r = S.receipt;
-  if (!r || !r.tick || r.undone) return;
-  if (!ok) r.leaveFailed = true;
-  renderReceipt();
 }
 
 // ---------- network ----------
@@ -240,7 +191,7 @@ const btn = (text, onclick, cls, extra) => el("button", { type: "button", text, 
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const facetLabels = () => LABELS[S.facet] || { title: cap(S.facet), lists: {} };
 const facetTitle = () => facetLabels().title || cap(S.facet);
-const noun = () => "private " + facetTitle().toLowerCase();
+const noun = () => facetTitle().toLowerCase();
 const listLabels = (l) => (facetLabels().lists || {})[l] || {};
 const listTitle = (l) => listLabels(l).title || cap(l.replace(/_/g, " "));
 const fieldLabel = (l, f) => (listLabels(l).fields || {})[f] || cap(f.replace(/_/g, " "));
@@ -314,6 +265,8 @@ function viewList() {
   wrap.append(tabsEl(), receiptEl);
   const area = el("div", { class: "list-area" });
   const items = S.data && S.data.lists ? S.data.lists[l] || [] : [];
+  const note = LIST_NOTES[S.facet] && LIST_NOTES[S.facet][l];
+  if (note) for (const line of note) area.append(el("p", { class: "list-note", text: line }));
   if (!items.length) area.append(el("div", { class: "empty", text: "Nothing here yet." }));
   const fields = specFields(l);
   const mainF = (fields.find((f) => f.required && f.type === "text") || fields.find((f) => f.type === "text") || fields[0]).name;
@@ -375,8 +328,6 @@ function footerEl() {
 // ---------- receipts ----------
 function receiptText(r) {
   if (r.undone) return "Undone.";
-  if (r.tick && r.leaveFailed) return "Saved to your " + noun() + ". Couldn't add it to your food leave-outs.";
-  if (r.tick) return "Saved to your " + noun() + " and your food leave-outs.";
   return "Saved to your " + noun() + ".";
 }
 function renderReceipt() {
@@ -494,12 +445,6 @@ async function loadFacet() {
   S.data = r;
   const lists = currentLists();
   if (!S.list || !lists.includes(S.list)) S.list = lists[0];
-  const pp = S.pendingPrefill;
-  S.pendingPrefill = null;
-  if (pp && pp.facet === S.facet) {
-    const f = specFields(pp.list) && specFields(pp.list).find((x) => x.name === pp.field);
-    if (f) return applyPrefill(pp, f);
-  }
   setView("list");
 }
 
@@ -507,7 +452,7 @@ async function loadFacet() {
 function newForm(list, mode, item) {
   const values = {};
   if (item) for (const f of specFields(list)) if (item[f.name] != null) values[f.name] = String(item[f.name]);
-  return { list, mode, itemId: item ? item.id : crypto.randomUUID(), values, tick: false, error: "", saving: false, attempt: null };
+  return { list, mode, itemId: item ? item.id : crypto.randomUUID(), values, error: "", saving: false, attempt: null };
 }
 function openForm(list, mode, item) {
   S.list = list;
@@ -527,7 +472,6 @@ function viewForm() {
   });
   const err = el("div", { class: "error", role: "alert", "aria-live": "assertive" });
   err.textContent = F.error;
-  let tickBox = null;
   for (const f of specFields(l)) {
     const label = fieldLabel(l, f.name);
     const id = "f_" + f.name;
@@ -557,17 +501,9 @@ function viewForm() {
       inp.value = F.values[f.name] || "";
       inp.addEventListener("input", () => {
         F.values[f.name] = inp.value;
-        if (tickBox && f.name === "substance") syncTick(tickBox, inp.value);
       });
       form.append(el("div", { class: "field" }, el("label", { for: id, text: label + (f.required ? "" : " (optional)") }), inp));
     }
-  }
-  if (S.facet === "health" && l === "allergies") {
-    tickBox = el("input", { type: "checkbox", id: "f_tick" });
-    tickBox.checked = F.tick;
-    tickBox.addEventListener("change", () => (F.tick = tickBox.checked));
-    syncTick(tickBox, F.values.substance || "");
-    form.append(el("div", { class: "check" }, tickBox, el("label", { for: "f_tick", text: "Also leave this out of food ideas" })));
   }
   form.append(err);
   form.append(
@@ -589,14 +525,6 @@ function viewForm() {
   });
   return wrap;
 }
-function syncTick(box, substance) {
-  const tooLong = substance.length > LEAVE_OUT_MAX;
-  box.disabled = tooLong;
-  if (tooLong) {
-    box.checked = false;
-    if (S.form) S.form.tick = false;
-  }
-}
 
 async function doSave() {
   const F = S.form;
@@ -617,11 +545,9 @@ async function doSave() {
     }
     value[f.name] = v;
   }
-  const useTick = l === "allergies" && S.facet === "health" && F.tick && (value.substance || "").length <= LEAVE_OUT_MAX;
   const op = F.mode === "add" ? { op: "add", list: l, id: F.itemId, value } : { op: "set", list: l, id: F.itemId, value };
   const body = { receipt_id: "", ops: [op] };
-  if (useTick) body.leave_out = true;
-  const key = JSON.stringify([op, useTick]);
+  const key = JSON.stringify([op]);
   if (!F.attempt || F.attempt.key !== key) F.attempt = { key, receipt_id: crypto.randomUUID() };
   body.receipt_id = F.attempt.receipt_id;
   F.saving = true;
@@ -638,10 +564,9 @@ async function doSave() {
     return render();
   }
   S.form = null;
-  const r = { receipt_id: out.receipt_id, op_id: out.op_ids[0], tick: useTick, leaveFailed: false, undone: false, expired: false };
+  const r = { receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false };
   setReceipt(r);
   send({ type: "saved", facet: S.facet, op_id: out.op_ids[0] });
-  if (useTick && out.leave_out_text) send({ type: "copy_leave_out", text: out.leave_out_text });
   await refreshQuiet();
 }
 
@@ -667,7 +592,7 @@ async function doRemove(list, item) {
     setReceipt({ error: e instanceof NetError ? "Your private space isn't answering right now." : "Couldn't remove. Try again." });
     return;
   }
-  setReceipt({ receipt_id: out.receipt_id, op_id: out.op_ids[0], tick: false, leaveFailed: false, undone: false, expired: false });
+  setReceipt({ receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
   send({ type: "saved", facet: S.facet, op_id: out.op_ids[0] });
   await refreshQuiet();
 }
@@ -692,7 +617,6 @@ async function doUndo() {
   r.undone = true;
   setReceipt(r);
   send({ type: "undone", facet: S.facet, op_id: opId });
-  if (out.leave_out_text) send({ type: "remove_leave_out", text: out.leave_out_text });
   await refreshQuiet();
 }
 
