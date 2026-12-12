@@ -33,7 +33,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 16px; line-height: 1.4; }
-#app { height: 100%; min-width: 320px; }
+#app { height: 100%; min-width: 280px; }      /* BL#21902: a frame under 320 px no longer scrolls sideways */
 h1, h2 { font-family: var(--serif); color: var(--heading); margin: 0; font-weight: 600; }
 h1 { font-size: 1.25rem; }
 h2 { font-size: 1.05rem; }
@@ -61,16 +61,15 @@ button.danger { color: var(--error); border-color: var(--error); }
 .item .sub { color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; }
 .item .actions { display: flex; gap: 4px; flex: none; }
 .empty { color: var(--muted); padding: 0.5rem 0; }
+.list-note { color: var(--muted); margin: 0 0 0.5rem; font-size: 0.95em; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 1.25rem; }
 .receipt { min-height: 1.4em; font-size: 0.92rem; color: var(--muted); flex: none; }
 .receipt.error, .error { color: var(--error); }
 .receipt button.link { padding: 0 0.3rem; min-height: 24px; }
-.form { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.form { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-inline: 6px; }      /* BL#21902: overflow-y clips x too; room for the 3+2 px focus ring */
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label, .field .lbl { font-size: 0.85rem; color: var(--muted); }
 input[type="text"] { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-btn); padding: 0.5rem 0.7rem; min-height: 40px; width: 100%; }
-.check { display: flex; align-items: center; gap: 8px; }
-.check input { width: 20px; height: 20px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .footer { display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 8px; flex: none; }
 .dev { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 0.6rem 0.9rem; }

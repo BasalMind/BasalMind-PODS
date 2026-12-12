@@ -80,24 +80,20 @@ describe("postMessage", () => {
     expect(out({ type: "ready", v: 1 })).toBe(true);
     expect(out({ type: "state", state: "unlocked" })).toBe(true);
     expect(out({ type: "state", state: "unlocked", count: 3 })).toBe(false);
-    expect(out({ type: "remove_leave_out", text: "peanut" })).toBe(true);
     expect(out({ type: "add_device" })).toBe(true);
-    expect(out({ type: "copy_leave_out", text: "peanut" })).toBe(true);
-    expect(out({ type: "copy_leave_out", text: "x".repeat(61) })).toBe(false);
+    // Release 1 (medical-safety-fixes-1, BL#21901): no list value ever leaves the pod -- the leave-out messages are gone.
+    expect(out({ type: "copy_leave_out", text: "peanut" })).toBe(false);
+    expect(out({ type: "remove_leave_out", text: "peanut" })).toBe(false);
     expect(out({ type: "saved", facet: "health", op_id: ID, value: "peanut" })).toBe(false);
     expect(out({ type: "height", px: 560, extra: 1 })).toBe(false);
-    expect(out({ type: "copy_leave_out", text: "peanut", facet: "health" })).toBe(false);
     expect(out({ type: "other" })).toBe(false);
   });
-  it("prefill in", () => {
+  it("in messages: show and lock only (release 1: no text comes in)", () => {
     const m = { type: "prefill", facet: "health", list: "allergies", field: "substance", text: "peanut" };
-    expect(PanelIn.safeParse(m).success).toBe(true);
-    expect(PanelIn.safeParse({ ...m, extra: 1 }).success).toBe(false);
-    expect(PanelIn.safeParse({ ...m, text: "" }).success).toBe(false);
+    expect(PanelIn.safeParse(m).success).toBe(false);
     expect(PanelIn.safeParse({ type: "show", facet: "health", list: "allergies" }).success).toBe(true);
     expect(PanelIn.safeParse({ type: "lock" }).success).toBe(true);
-    expect(PanelIn.safeParse({ type: "leave_out_result", ok: false }).success).toBe(true);
-    expect(PanelIn.safeParse({ type: "leave_out_result", ok: "yes" }).success).toBe(false);
+    expect(PanelIn.safeParse({ type: "leave_out_result", ok: false }).success).toBe(false);      // release 1: removed
   });
   it("op schema sanity", () => {
     expect(opSchema(health).safeParse({ op: "undo", receipt_id: ID }).success).toBe(true);

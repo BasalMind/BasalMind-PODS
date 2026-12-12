@@ -1,6 +1,6 @@
 # Pod panel end-to-end results
 
-Run: 2026-11-20 08:49:16 UTC  Host: Linux-5.15.0-160-generic-x86_64-with-glibc2.35
+Run: 2026-12-12 03:48:45 UTC  Host: Linux-5.15.0-204-generic-x86_64-with-glibc2.35
 
 Commands: `python3 test/e2e/run_e2e.py` (starts and stops the pod, host and third-origin servers itself; see README.md).
 Pod: `PATH=$NODE22_BIN:$PATH npx wrangler dev --local --port 8787 --ip localhost --persist-to <tmp> --var POD_ORIGIN:http://localhost:8787 --var APP_ENV:test --var GRANT_KIND:genesis --var GRANT_ID:<uuid> --var GRANT_TOKEN_SHA256:<sha256 of test token> --var GRANT_NOT_AFTER:2099-01-01T00:00:00Z`
@@ -16,26 +16,28 @@ Host: `python3 -m http.server 8788 --bind 127.0.0.1 --directory test/e2e`; third
 | 1d virtual authenticator holds one resident credential | PASS | count=1 rpId=localhost |
 | 2a virtual authenticator reaches the iframe | PASS | iframe is not a separate CDP target here (same process as the page), so the page's virtual authenticator serves navigator.credentials.get() inside the iframe: Error("BrowserContext.new_cdp_session: This frame does not have a separate CDP session, it is a part of the parent frame's session") |
 | 2b summary view after unlock | PASS | 'Welcome back\nOK' |
-| 2c list view after ack | PASS | 'Allergies\nMedications\nHealth history\nMy providers\nInsurance\nNothing here yet.\nAdd an allergy\nLock\nDevices\nAdd a device' |
+| 2c list view after ack | PASS | 'Allergies\nMedications\nHealth history\nMy providers\nInsurance\n\nThis list does not change your meal ideas or vendor meals.\n' |
 | 2d host got ready, state=unlocked, heights only in [320,560,720] | PASS | messages=[{"type": "height", "px": 320}, {"type": "ready", "v": 1}, {"type": "state", "state": "locked"}, {"type": "state", "state": "unlocked"}, {"type": "height", "px": 560}] |
-| 3a receipt copy + saved + copy_leave_out{peanuts} | PASS | receipt='Saved to your private health notes and your food leave-outs. Undo'; new messages=[{"type": "saved", "facet": "health", "op_id": "7276985a-7699-45a6-bea8-68b9f6bef5d7"}, {"type": "copy_leave_out", "text": "peanuts"}] |
-| 3b Undo -> undone + remove_leave_out{peanuts} | PASS | receipt='Undone.'; new messages=[{"type": "height", "px": 560}, {"type": "undone", "facet": "health", "op_id": "e72c4e13-9c3b-4071-8674-de260414c92b"}, {"type": "remove_leave_out", "text": "peanuts"}] |
-| 4 prefill fills field, no saved, no POST | PASS | f_substance='shellfish'; new host messages=[{"type": "height", "px": 720}]; requests since prefill=[] |
-| 5e rogue prefill+lock (other origin, and app-origin non-parent source) ignored by unlocked panel | PASS | field value='shellfish'; host messages since=[] |
+| 3n S3 first sentence + S5 under Allergies, never 'No known allergies' | PASS | 'Allergies\nMedications\nHealth history\nMy providers\nInsurance\n\nThis list does not change your meal ideas or vendor meals.\n\nYour own notes. They may be incomplete and are not a medical record. An empty list does not mean no allergies.\n\nNothing here yet.\nAdd an allergy\nLock\nDevices\nAdd a device' |
+| 3t the allergy form has no leave-out tick | PASS |  |
+| 3a receipt 'Saved to your health notes.' + saved{ids only}, no text message | PASS | receipt='Saved to your health notes. Undo'; new messages=[{"type": "saved", "facet": "health", "op_id": "65d241ca-64d6-4edd-8cb4-d5420f85ea1c"}, {"type": "height", "px": 560}] |
+| 3b Undo -> undone{ids only}, no text message | PASS | receipt='Undone.'; new messages=[{"type": "undone", "facet": "health", "op_id": "2c556f39-7072-492f-bc8d-64b88673dfc7"}] |
+| 4 inbound text message ignored: no form filled, no message, no request | PASS | f_substance=''; new host messages=[]; requests=[] |
+| 5e rogue text+lock (other origin, and app-origin non-parent source) ignored by unlocked panel | PASS | field value=''; host messages since=[] |
 | 6a host lock -> locked view + state=locked | PASS | h1='Unlock your health notes' |
 | 6b old token now 401 | PASS | GET /panel/api/facet/health with the old bearer -> 401 b'{"error":"locked"}' |
 | 7a add device success copy | PASS | 'This device can now open your private space.' |
 | 7b new credential created, navigated to return URL | PASS | authenticator now holds 1 credential(s); credentialId changed=True (the virtual authenticator replaces a resident credential with the same rp+userHandle, so the old one is gone from it); url=http://127.0.0.1:8788/account?space=ready |
-| 7c pod lists two devices after add (unlocked with the new credential) | PASS | devices=['Device (L-AO-n)', 'This device (Ie1htN)'] |
-| B0 panel loads in host iframe, sends ready | PASS | ready v=1 after 129 ms |
-| B1 locked view rendered in iframe | PASS | h1='Unlock your health notes'; iframe-insert -> locked view 123 ms |
-| TIMING | INFO | ready=129 ms; locked_view=123 ms (from iframe insertion) |
+| 7c pod lists two devices after add (unlocked with the new credential) | PASS | devices=['Device (OmR5sX)', 'This device (UpJhwG)'] |
+| B0 panel loads in host iframe, sends ready | PASS | ready v=1 after 245 ms |
+| B1 locked view rendered in iframe | PASS | h1='Unlock your health notes'; iframe-insert -> locked view 191 ms |
+| TIMING | INFO | ready=245 ms; locked_view=191 ms (from iframe insertion) |
 | B2 host got only allowed heights | PASS | messages=[{"type": "height", "px": 320}, {"type": "ready", "v": 1}, {"type": "state", "state": "locked"}] |
 | B3 host received state=locked on load (task text) | PASS | host saw ['height', 'ready', 'state'] |
 | 5a panel ignores message from other origin (127.0.0.2:8789, valid show) | PASS | panel DOM not re-rendered by rogue show (control below proves a real show does) |
 | 5b panel ignores message with app origin but source != parent (same-origin popup) | PASS | origin 127.0.0.1:8788 but event.source is the popup, not window.parent |
 | 5c control: real host show IS honoured (re-renders) | PASS | button node replaced after host.post show |
-| 5d host ignores message from pod /open top-level window (origin = pod origin, source != iframe) | PASS | raw events not from iframe=[{'t': 1795164492038, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'saved'}, {'t': 1795164492041, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'ready'}]; accepted count 3->3 |
+| 5d host ignores message from pod /open top-level window (origin = pod origin, source != iframe) | PASS | raw events not from iframe=[{'t': 1797047256741, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'saved'}, {'t': 1797047256744, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'ready'}]; accepted count 3->3 |
 | 8-hdr /panel/health frame-ancestors = app origin only | PASS | default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors http://127.0.0.1:8788 |
 | 8-hdr /open/health frame-ancestors 'none' + X-Frame-Options | PASS | csp tail=" base-uri 'none'; frame-ancestors 'none'" xfo=DENY |
 | 8-hdr /setup frame-ancestors 'none' + X-Frame-Options | PASS | csp tail=" base-uri 'none'; frame-ancestors 'none'" xfo=DENY |
@@ -50,15 +52,15 @@ Host: `python3 -m http.server 8788 --bind 127.0.0.1 --directory test/e2e`; third
 
 | Step | Result | Evidence |
 |---|---|---|
-| B0 panel loads in host iframe, sends ready | PASS | ready v=1 after 160 ms |
-| B1 locked view rendered in iframe | PASS | h1='Unlock your health notes'; iframe-insert -> locked view 149 ms |
-| TIMING | INFO | ready=160 ms; locked_view=149 ms (from iframe insertion) |
+| B0 panel loads in host iframe, sends ready | PASS | ready v=1 after 139 ms |
+| B1 locked view rendered in iframe | PASS | h1='Unlock your health notes'; iframe-insert -> locked view 127 ms |
+| TIMING | INFO | ready=139 ms; locked_view=127 ms (from iframe insertion) |
 | B2 host got only allowed heights | PASS | messages=[{"type": "height", "px": 320}, {"type": "ready", "v": 1}, {"type": "state", "state": "locked"}] |
 | B3 host received state=locked on load (task text) | PASS | host saw ['height', 'ready', 'state'] |
 | 5a panel ignores message from other origin (127.0.0.2:8789, valid show) | PASS | panel DOM not re-rendered by rogue show (control below proves a real show does) |
 | 5b panel ignores message with app origin but source != parent (same-origin popup) | PASS | origin 127.0.0.1:8788 but event.source is the popup, not window.parent |
 | 5c control: real host show IS honoured (re-renders) | PASS | button node replaced after host.post show |
-| 5d host ignores message from pod /open top-level window (origin = pod origin, source != iframe) | PASS | raw events not from iframe=[{'t': 1795164513586, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'saved'}, {'t': 1795164513588, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'ready'}]; accepted count 3->3 |
+| 5d host ignores message from pod /open top-level window (origin = pod origin, source != iframe) | PASS | raw events not from iframe=[{'t': 1797047279734, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'saved'}, {'t': 1797047279738, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'ready'}]; accepted count 3->3 |
 | 8-hdr /panel/health frame-ancestors = app origin only | PASS | default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors http://127.0.0.1:8788 |
 | 8-hdr /open/health frame-ancestors 'none' + X-Frame-Options | PASS | csp tail=" base-uri 'none'; frame-ancestors 'none'" xfo=DENY |
 | 8-hdr /setup frame-ancestors 'none' + X-Frame-Options | PASS | csp tail=" base-uri 'none'; frame-ancestors 'none'" xfo=DENY |
@@ -71,8 +73,8 @@ Host: `python3 -m http.server 8788 --bind 127.0.0.1 --directory test/e2e`; third
 | A1 setup (create key) | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
 | A2 unlock/summary/list | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
 | A3 add+undo allergy | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
-| A4 prefill | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
-| A5e rogue lock/prefill on unlocked panel | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
+| A4 inbound text ignored | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
+| A5e rogue lock/text on unlocked panel | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
 | A6 host lock | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
 | A7 add device | NOT TESTED | passkey: NOT TESTED in firefox (no virtual authenticator) |
 
@@ -80,15 +82,15 @@ Host: `python3 -m http.server 8788 --bind 127.0.0.1 --directory test/e2e`; third
 
 | Step | Result | Evidence |
 |---|---|---|
-| B0 panel loads in host iframe, sends ready | PASS | ready v=1 after 142 ms |
-| B1 locked view rendered in iframe | PASS | h1='Unlock your health notes'; iframe-insert -> locked view 137 ms |
-| TIMING | INFO | ready=142 ms; locked_view=137 ms (from iframe insertion) |
+| B0 panel loads in host iframe, sends ready | PASS | ready v=1 after 170 ms |
+| B1 locked view rendered in iframe | PASS | h1='Unlock your health notes'; iframe-insert -> locked view 167 ms |
+| TIMING | INFO | ready=170 ms; locked_view=167 ms (from iframe insertion) |
 | B2 host got only allowed heights | PASS | messages=[{"type": "height", "px": 320}, {"type": "ready", "v": 1}, {"type": "state", "state": "locked"}] |
 | B3 host received state=locked on load (task text) | PASS | host saw ['height', 'ready', 'state'] |
 | 5a panel ignores message from other origin (127.0.0.2:8789, valid show) | PASS | panel DOM not re-rendered by rogue show (control below proves a real show does) |
 | 5b panel ignores message with app origin but source != parent (same-origin popup) | PASS | origin 127.0.0.1:8788 but event.source is the popup, not window.parent |
 | 5c control: real host show IS honoured (re-renders) | PASS | button node replaced after host.post show |
-| 5d host ignores message from pod /open top-level window (origin = pod origin, source != iframe) | PASS | raw events not from iframe=[{'t': 1795164537290, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'saved'}, {'t': 1795164537293, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'ready'}]; accepted count 3->3 |
+| 5d host ignores message from pod /open top-level window (origin = pod origin, source != iframe) | PASS | raw events not from iframe=[{'t': 1797047305305, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'saved'}, {'t': 1797047305306, 'origin': 'http://localhost:8787', 'fromIframe': False, 'type': 'ready'}]; accepted count 3->3 |
 | 8-hdr /panel/health frame-ancestors = app origin only | PASS | default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors http://127.0.0.1:8788 |
 | 8-hdr /open/health frame-ancestors 'none' + X-Frame-Options | PASS | csp tail=" base-uri 'none'; frame-ancestors 'none'" xfo=DENY |
 | 8-hdr /setup frame-ancestors 'none' + X-Frame-Options | PASS | csp tail=" base-uri 'none'; frame-ancestors 'none'" xfo=DENY |
@@ -101,8 +103,8 @@ Host: `python3 -m http.server 8788 --bind 127.0.0.1 --directory test/e2e`; third
 | A1 setup (create key) | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
 | A2 unlock/summary/list | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
 | A3 add+undo allergy | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
-| A4 prefill | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
-| A5e rogue lock/prefill on unlocked panel | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
+| A4 inbound text ignored | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
+| A5e rogue lock/text on unlocked panel | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
 | A6 host lock | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
 | A7 add device | NOT TESTED | passkey: NOT TESTED in webkit (no virtual authenticator) |
 
@@ -116,4 +118,4 @@ Host: `python3 -m http.server 8788 --bind 127.0.0.1 --directory test/e2e`; third
 
 ## Tally
 
-{"PASS": 68, "INFO": 3, "NOT TESTED": 14}
+{"PASS": 70, "INFO": 3, "NOT TESTED": 14}

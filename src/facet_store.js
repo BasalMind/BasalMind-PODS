@@ -25,7 +25,6 @@ import { canonicalJson } from "../schema/canonical.js";
 import { facet as health } from "../schema/facets/health.js";
 import { facet as money } from "../schema/facets/money.js";
 import { facet as memoir } from "../schema/facets/memoir.js";
-import { LEAVE_OUT_MAX } from "../schema/postmessage.js";
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
 export const MAX_OPS_PER_RECEIPT = 20;
@@ -121,6 +120,7 @@ export class FacetStore extends DurableObject {
     this.sql(`UPDATE ${facet}_ops SET value_json = NULL WHERE value_json IS NOT NULL AND at < ?;`, new Date(cut).toISOString());
     this.sql(`DELETE FROM facet_op_prior WHERE at < ?;`, cut);
     this.sql(`UPDATE facet_receipts SET leave_out_text = NULL, purged = 1 WHERE purged = 0 AND at < ?;`, cut);
+    this.sql(`UPDATE facet_receipts SET leave_out_text = NULL WHERE leave_out_text IS NOT NULL;`);      // release 1: a word an older panel's tick kept is dropped
   }
 
   readItem(facet, list, id) {
@@ -164,7 +164,9 @@ export class FacetStore extends DurableObject {
     return v;
   }
 
-  // body: { receipt_id, ops, leave_out } -> { receipt_id, op_ids, leave_out_text }
+  // body: { receipt_id, ops } -> { receipt_id, op_ids }
+  // Release 1 (medical-safety-fixes-1, BL#21901): the allergy tick is removed. A body with leave_out: true is refused, and no answer ever carries
+  // leave_out_text (not even an undo or a retry of a receipt an older panel wrote): nothing in the lists leaves the pod.
   async apply(facet, body) {
     const def = this.ensure(facet);
     const receiptId = body?.receipt_id;
@@ -176,21 +178,12 @@ export class FacetStore extends DurableObject {
       if (!r.success || r.data.op === "undo") throw new FacetError(400, "bad_op");
       ops.push(r.data);
     }
-    const leaveOut = body.leave_out === true;
-    let leaveOutText = null;
-    if (leaveOut) {
-      const op = ops[0];
-      if (facet !== "health" || ops.length !== 1 || op.list !== "allergies" || !["add", "set"].includes(op.op)) {
-        throw new FacetError(400, "leave_out_not_allowed");
-      }
-      if (op.value.substance.length > LEAVE_OUT_MAX) throw new FacetError(400, "leave_out_too_long");
-      leaveOutText = op.value.substance;
-    }
-    const opsHash = await sha256Hex(canonicalJson({ ops, leave_out: leaveOut }));
+    if (body.leave_out === true) throw new FacetError(400, "leave_out_not_allowed");
+    const opsHash = await sha256Hex(canonicalJson({ ops, leave_out: false }));      // the same hash a pre-release-1 write without the tick had
     const existing = this.rows(`SELECT * FROM facet_receipts WHERE receipt_id = ?;`, receiptId)[0];
     if (existing) {
       if (existing.kind !== "write" || existing.ops_hash !== opsHash) throw new FacetError(409, "receipt_conflict");
-      return { receipt_id: receiptId, op_ids: JSON.parse(existing.op_ids), leave_out_text: existing.leave_out_text };
+      return { receipt_id: receiptId, op_ids: JSON.parse(existing.op_ids) };
     }
     const now = Date.now();
     const at = new Date(now).toISOString();
@@ -211,9 +204,9 @@ export class FacetStore extends DurableObject {
           opIds[i], prior ? JSON.stringify(this.rowToValue(def, op.list, prior)) : null, now);
       });
       this.sql(`INSERT INTO facet_receipts (receipt_id, kind, ops_hash, undoes, op_ids, leave_out_text, at) VALUES (?, 'write', ?, NULL, ?, ?, ?);`,
-        receiptId, opsHash, JSON.stringify(opIds), leaveOutText, now);
+        receiptId, opsHash, JSON.stringify(opIds), null, now);
     });
-    return { receipt_id: receiptId, op_ids: opIds, leave_out_text: leaveOutText };
+    return { receipt_id: receiptId, op_ids: opIds };
   }
 
   // facet_undo: a superseding op per original op, newest first.
@@ -227,7 +220,7 @@ export class FacetStore extends DurableObject {
     if (!rec) throw new FacetError(404, "no_such_receipt");
     const done = this.rows(`SELECT * FROM facet_receipts WHERE undoes = ?;`, target)[0];
     if (done) {
-      return { receipt_id: done.receipt_id, undone: target, op_ids: JSON.parse(done.op_ids), leave_out_text: done.leave_out_text };
+      return { receipt_id: done.receipt_id, undone: target, op_ids: JSON.parse(done.op_ids) };
     }
     if (rec.purged || rec.at < now - UNDO_WINDOW_MS) throw new FacetError(410, "expired");
     const originals = this.rows(`SELECT o.*, p.prior_json FROM ${facet}_ops o JOIN facet_op_prior p ON p.op_id = o.op_id
@@ -251,8 +244,8 @@ export class FacetStore extends DurableObject {
         );
       });
       this.sql(`INSERT INTO facet_receipts (receipt_id, kind, ops_hash, undoes, op_ids, leave_out_text, at) VALUES (?, 'undo', '', ?, ?, ?, ?);`,
-        undoReceipt, target, JSON.stringify(opIds), rec.leave_out_text, now);
+        undoReceipt, target, JSON.stringify(opIds), null, now);
     });
-    return { receipt_id: undoReceipt, undone: target, op_ids: opIds, leave_out_text: rec.leave_out_text };
+    return { receipt_id: undoReceipt, undone: target, op_ids: opIds };
   }
 }
