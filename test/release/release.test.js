@@ -8,6 +8,8 @@ import {
   signingPayload, attachSignature, compareManifests, gcpKmsRestClient, kmsSign,
 } from "../../release/release.mjs";
 import * as ed from "@noble/ed25519";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 // Throwaway test seeds (never used anywhere else).
 const SEED_A = "11".repeat(32);
@@ -164,5 +166,31 @@ describe("rebuild compare", () => {
     expect(compareManifests(signed, { ...base, toolchain: { node: "v0" } })).toEqual({ same: true, differs: [], toolchain_same: false });
     const other = { ...base, worker: { ...base.worker, modules: [{ name: "index.js", sha256: "0".repeat(64) }] } };
     expect(compareManifests(base, other)).toMatchObject({ same: false, differs: ["worker"] });
+  });
+});
+
+describe("yubikey_sign.py frozen-hash gate (medical-safety-fixes-1 freeze 0.1.2)", () => {
+  const py = (code, manifestPath) => spawnSync("python3", ["-c", code, manifestPath], { encoding: "utf8", cwd: new URL("../../release/", import.meta.url).pathname });
+  const PRE = "import sys,json,hashlib; sys.path.insert(0,'.'); import yubikey_sign as y; m=json.load(open(sys.argv[1],encoding='utf-8')); p=y.signing_payload(m);";
+  it("hashes the unsigned manifest exactly as release.mjs build writes it, and the payload exactly as signingPayload", async () => {
+    const m = { ...base, release: "1.0.1", note_for_test: "café → ok" };
+    const dir = mkdtempSync(join(tmpdir(), "pk2-yk-"));
+    const file = join(dir, "m.json");
+    const written = JSON.stringify(m, null, 2) + "\n";
+    writeFileSync(file, written);
+    const r = py(PRE + " print(y.unsigned_manifest_sha256(m)); print(hashlib.sha256(p).hexdigest())", file);
+    expect(r.status, r.stderr).toBe(0);
+    const [mh, ph] = r.stdout.trim().split("\n");
+    expect(mh).toBe(createHash("sha256").update(written).digest("hex"));
+    expect(ph).toBe(createHash("sha256").update(signingPayload(m)).digest("hex"));
+    const ok = py(PRE + ` y.check_frozen(m, p, '${ph}', '${mh}')`, file);
+    expect(ok.status, ok.stderr).toBe(0);
+    for (const [ep, em] of [["00".repeat(32), mh], [ph, "00".repeat(32)]]) {
+      const bad = py(PRE + ` y.check_frozen(m, p, '${ep}', '${em}')`, file);
+      expect(bad.status).not.toBe(0);
+      expect(bad.stderr).toContain("refused: not the frozen release");
+    }
+    const half = py(PRE + ` y.check_frozen(m, p, '${ph}', None)`, file);
+    expect(half.status).not.toBe(0);
   });
 });
