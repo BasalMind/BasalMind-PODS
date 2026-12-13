@@ -1,134 +1,108 @@
-# PODS-template
+# BasalMind PODS
 
-Sovereign pod launch template (proof of concept).
+The code of a BasalMind pod: a private space that runs as a Cloudflare Worker with a Durable Object
+(SQLite storage) **in the person's own Cloudflare account** and keeps their sensitive data there.
+BasalMind's servers do not hold that data and cannot read it.
 
-This is BasalMind's published protocol for standing up a sovereign data pod: a Cloudflare
-Durable Object, deployed to **your own** Cloudflare account, using **your own** credentials, on
-**your own** device or a GitHub Action running under **your own** repo. BasalMind never touches
-your Cloudflare account, never holds a credential to it, and has no technical capability to.
+## How a person gets a pod today (deploy path C, the claim flow)
 
-## What this proves, and what it doesn't yet
+The person starts it from the PODS card in BasalMind (Account). The card's pod steps sit in two
+Cloudflare quadrants:
 
-**Current status: proof of concept.** This repo demonstrates the launch *mechanics* -- get your
-own copy, add your own credentials as repo secrets, run one workflow, and a real Durable Object
-exists in your own Cloudflare account, all without BasalMind ever seeing your token. It
-deliberately does **not** yet include:
+1. **Start** -- agree to the claim terms (consent `pod_cloudflare_claim`) and the face check terms
+   (`biometric_face_reauth`), then **make** the pod: BasalMind creates a temporary Cloudflare
+   account, uploads a signed release of this repo to it, and turns on its `*.workers.dev` address.
+2. **Claim** -- the person opens Cloudflare's claim link, signs in to (or creates) their own
+   Cloudflare account and accepts Cloudflare's terms. After the claim, the Worker, its data and its
+   credentials belong to that account. An unclaimed temporary account is deleted by Cloudflare
+   (about one hour) and nothing is kept.
+3. **Finish** --
+   - **Set up**: on the pod's own `/setup` page the browser makes the pod's root key, signs the
+     did:webvh genesis entry and one binding statement over BasalMind's bind nonce, registers the
+     pod's first passkey (relying party = the pod's own host), then discards the root key.
+   - **Confirm**: on the pod's `/prove` page, one unlock with that first passkey; the pod signs
+     BasalMind's nonce with its service key (genesis holder proof).
+   - **Face check** and **bind**: BasalMind checks the genesis log, the binding statement and the
+     holder proof, and records the pod as the person's bound pod. A first bind without the holder
+     proof is refused (`holder_proof_missing`).
 
-- A binding certificate linking this pod to a verified BasalMind identity.
-- Any real facet (personal outcomes, relationships, offerings, etc.) -- only the pod-root
-  routing facet, which holds no personal data.
-- Signed releases or a transparency log for this repo's own code. Until those exist, running
-  this workflow means trusting that this specific commit of this specific repo does what it
-  says -- read `src/index.js` yourself before running it against a real account, the same way
-  you should for any script that runs with your credentials loaded. This is a named, accepted
-  gap for a proof-of-concept pass, not an oversight.
+The GitHub quadrants on the same card are for the person's website. They are separate from the pod:
+a pod needs nothing from GitHub, and nothing in this repo runs on GitHub for a pod.
 
-None of the above blocks proving the mechanics work. All of it is real, separate, sequenced work
-before this becomes the production pod-launch flow.
+Where it is switched on: staging only. Production has the claim flow switched off.
 
-## How it works
+## Signed releases
 
-1. Click **[Use this template](../../generate)** (or the green "Use this template" button on
-   this repo's page) and create a new repository in your own GitHub account. This gives you a
-   full, independent copy -- no ongoing link back to BasalMind's repo, which is the right
-   relationship for launching your own pod rather than contributing to this one.
-   - **Alternative for anyone who'd rather track this template's own updates**: forking works
-     too, and keeps the upstream link so you can pull in changes later. Either path leads to the
-     same next step.
-2. In your new repo's settings, add two repository secrets:
-   - `CLOUDFLARE_API_TOKEN` -- an API token from your own Cloudflare account
-     (`dash.cloudflare.com/profile/api-tokens`), scoped at minimum to Workers Scripts: Edit.
-   - `CLOUDFLARE_ACCOUNT_ID` -- your own Cloudflare account ID (visible on the Cloudflare
-     dashboard's right sidebar for any zone, or via `wrangler whoami`).
-3. Build your pod's **genesis DID log first**, on your own device: `updateKeys=[root]`,
-   `nextKeyHashes`, `portable: true`, and a DID document that does NOT yet contain the pod's
-   service key. Its SCID is now known, which fixes your pod DID
-   (`did:webvh:<SCID>:<domain>`). Then go to your repo's **Actions** tab, select **Setup Pod**,
-   and click **Run workflow**, entering that DID in the `owner_did` field: it is bound to the
-   Worker as `OWNER_DID` and becomes the pod's immutable owner on first boot.
-   (If this is a fork rather than a template-generated copy, GitHub disables Actions on forks by
-   default -- there's a one-time "I understand my workflows, go ahead and enable them" banner to
-   click first.)
-4. The workflow deploys `src/index.js` to a Worker in your own account. Its `*.workers.dev` URL
-   is printed in the deploy step's output.
-5. Visit `<your-worker-url>/status` to confirm a real pod-root Durable Object is running. There
-   is no setup call: the pod initializes itself on first boot from `OWNER_DID` (a second
-   initialization is always rejected), generates its service key inside the Durable Object, and
-   shows only the public key as `service_key` on `/status`. Every other route needs a signed
-   request (see `src/signed_request.js`); the old `POST /setup` and `X-Principal-Did` header no
-   longer exist.
-6. Publish your identity: read `service_key` from `/status`, then `PUT /.well-known/did.jsonl`
-   (signed with your root key) the genesis log. The pod fully verifies it as did:webvh v1.0
-   (`src/did_log.js`) and accepts a first log only if its genesis SCID equals the SCID in
-   `OWNER_DID`, so nobody who lacks your genesis can claim the pod first. Then append entry 2,
-   root-signed, adding the service key as a `verificationMethod` and the service endpoint, and
-   `PUT` the extended log. Every later `PUT` must be a valid extension (hash chain, pre-rotation,
-   `eddsa-jcs-2022` proofs by the keys the chain authorizes) and be request-signed by the
-   currently active `updateKeys`. If pre-rotation is active, each later entry must restate
-   `updateKeys` and `nextKeyHashes`; commit your root key's hash in the genesis `nextKeyHashes`
-   if you want entry 2 to stay root-signed.
+A pod runs a **release**: a manifest over the Worker code, panel assets, bindings, migrations and
+data homes, signed by two different pinned Ed25519 keys. `ci-1` is Google Cloud KMS and only usable
+by this repo's release workflow on `main`. `hw-1` is a YubiKey that needs a PIN and a touch. The
+public keys are in `release/keys.json`, which must match core's
+`BasalTribe/basaltribe/pod_release_pins.json`. BasalMind verifies both signatures before it uploads
+a release; the pod itself does not check release keys. Steps: `release/SIGNING.md`.
 
-At no point does this repo, this workflow, or BasalMind's own infrastructure receive your
-Cloudflare token -- it lives only in your own repo's GitHub Actions secrets, which GitHub
-encrypts and exposes only inside your own workflow runs.
+| Release | Signatures | Notes |
+|---|---|---|
+| 0.1.0 | ci-1, hw-1 | first signed release, built from `6556e2d`; adds `/prove` |
+| 0.1.1 | ci-1, hw-1 | below the minimum: a pod on it is asked to update |
+| 0.1.2 | ci-1, hw-1 | built from `0a0a5ab`; medical safety: no typed text leaves or enters the pod. The release installed on staging |
 
-This manual, direct-on-GitHub path is meant to stay available even after pod launch is linked
-from inside BasalTribe's own onboarding UI -- a standing option for anyone who'd rather do it
-themselves than go through the app.
+BasalMind's app does not open the panel of a pod older than 0.1.2 (`MIN_POD_VERSION` in core's
+`pod_port.py`); it answers that an update is needed.
 
-## What's inside
+## What is inside
 
-- `wrangler.jsonc` -- Worker + Durable Object configuration, SQLite storage backend.
-- `src/index.js` -- the pod-root facet: a `PodRoot` Durable Object holding pod identity
-  (`pod_meta`) and a directory of registered facets (`facet_directory`). Holds no facet
-  contents, ever -- see `docs/design-briefs/basaltribe-pod-facet-schema.md` (BasalMind's
-  `core` repo) s0.2 for why pod-root is scoped this narrowly.
-- `.github/workflows/setup-pod.yml` -- the deploy action described above.
-- `test/pod-root.test.js` -- runs against the real Cloudflare Workers runtime locally
-  (`@cloudflare/vitest-pool-workers`), not a mock. `npm install && npm test` to run it yourself
-  before trusting any of the above.
+- `src/index.js` -- the Worker and the `PodRoot` Durable Object, routes and pages:
+  - `/` -- a plain landing page (no script, no cookie, nothing from the pod's state).
+  - `/status`, `/.well-known/did.jsonl`, `/challenge` -- public.
+  - `/setup` -- registers the first passkey, behind a one-time setup grant; `/setup/add` -- adds a device.
+  - `/prove` -- the genesis holder proof.
+  - `/panel`, `/open` -- the panel: `/panel` may only be framed by the BasalMind app origin; `/open`
+    is the same panel top-level.
+- `src/panel_auth.js` -- the panel security kernel: one-time setup / recovery grant, pod-origin
+  passkeys, single-use purpose-bound challenges, 12 h sessions (only a hash is stored; the token lives
+  in the panel's memory), and a content-free, hash-chained access log. It shares no code with the
+  signed-request kernel.
+- `src/webauthn.js` -- WebAuthn registration and assertion checks (ES256, attestation none).
+- `src/did_log.js` -- did:webvh v1.0 log verification.
+- `src/facet_store.js` -- the generic facet store built from `schema/dist/bundle.js`. Only facets whose
+  data category's home is `customer_pod` exist (today: `health`). Writes are receipts; Undo is a
+  superseding op; undo copies are purged after 24 h.
+- `src/registry_authority_status.js` -- the one registry authority (public key + status URL) the pod
+  trusts, chosen by its `APP_ENV` binding: staging pods trust the staging authority, every other pod
+  the production one.
+- `panel/` -- panel, setup and prove pages, built into `src/panel_assets.generated.js` by
+  `npm run assets:build` and served from the release bytes.
+- `schema/` -- the shared pod schema package (pure JS ESM, zod/mini):
+  - `schema/facets/health.js` -- v1: allergies, medications, history, providers, insurance; no member
+    or policy ID field.
+  - `schema/facets/money.js` -- v1, mirrors BasalMind money M1/M2, integer cents. Its data home is
+    `postgres`, so the pod does not create it.
+  - `schema/facets/memoir.js` -- v0 placeholder, not deployable.
+  - `schema/postmessage.js` and `schema/host.js` -- the content-free message contract between the
+    panel and BasalMind's page.
+  - `schema/homes.json` -- the data home of each category.
+  - `npm run schema:build` writes `schema/dist/` (JSON Schema + SQLite migration per facet, and
+    `manifest.json` with a CIDv1 `spec_cid`); `npm run schema:check` fails if `dist/` is stale.
+    `schema/dist/manifest.json` itself is unsigned (`signature: null`); the release manifest that
+    carries its `spec_cid` is what gets signed.
+- `release/` -- `release.mjs` (build, attach, verify), `yubikey_sign.py`, `keys.json`, `SIGNING.md`.
+- `docs/panel-api.md` -- the panel contract.
+- Tests: `npm ci && npm test` runs them in the real Workers runtime
+  (`@cloudflare/vitest-pool-workers`), not a mock. Browser proof: `test/e2e/` (local `wrangler dev` +
+  Playwright).
+
+## Retired: the GitHub template path (path A)
+
+This repo used to be a GitHub template. A person copied it, added their own Cloudflare token as repo
+secrets, built a genesis DID on their own device, and ran **Setup Pod** (`.github/workflows/setup-pod.yml`)
+with `owner_did`. That made a pod bound to `OWNER_DID` that spoke only signed requests
+(`src/signed_request.js`; routes `PUT /.well-known/did.jsonl`, `/export`, `/policy/grants`, `/facets`).
+
+BasalMind no longer offers that path (BL#20408: the GitHub and Cloudflare self-host consents are
+retired). The workflow and the signed-request routes are still in this repo, and a pod with
+`OWNER_DID` still runs them. Panel routes do not exist on such a pod, and signed routes do not exist
+on a panel pod.
 
 ## License
 
 Apache License 2.0 -- see `LICENSE`.
-
-## Shared schema package (`schema/`)
-
-Pure JS ESM (zod/mini), no Worker runtime needed, so the pod Worker, BasalMind's MoneySpace
-and Node tooling can all import it.
-
-- `schema/facets/health.js` (v1: allergies, medications, history, providers, insurance; no
-  member or policy ID field anywhere), `schema/facets/money.js` (v1: mirrors BasalMind money
-  M1/M2, integer cents), `schema/facets/memoir.js` (v0 placeholder, not deployable).
-- `schema/postmessage.js` -- the content-free panel messages; `schema/tokens.json` -- shared
-  panel design tokens, each with its source file and line.
-- `npm run schema:build` writes `schema/dist/` (JSON Schema + SQLite migration per facet, and
-  `manifest.json` with a CIDv1 `spec_cid`); `npm run schema:check` fails if `dist/` is stale.
-- **Signing:** `schema/sign.mjs` can sign and verify a manifest with ed25519 over its canonical
-  JSON. There is **no release key yet**: `dist/manifest.json` ships with `signature: null`.
-  Two-person KMS signing of releases is a later stage; tests sign only with a throwaway key.
-
-## Panel pods (path C, pod-kernel-2)
-
-A pod deployed WITHOUT an `OWNER_DID` binding is a panel pod. It serves its own UI and
-BasalMind's servers never call it except `GET /status`:
-
-- `src/panel_auth.js`: one-time setup/recovery grant (who may register the first passkey),
-  pod-origin passkeys (rpId = the pod's own host), purpose-bound single-use challenges,
-  12 h sessions (only a hash is stored; the token lives in the panel's memory), and a
-  content-free, hash-chained access log. Never shares code with the signed-request kernel.
-- `src/webauthn.js`: WebAuthn registration/assertion verification (ES256, attestation none).
-- `src/facet_store.js`: the generic facet framework built from `schema/dist/bundle.js`;
-  only facets whose data category's generated home is `customer_pod` exist (today: `health`).
-  Writes are receipts; Undo is a superseding op; undo copies are purged after 24 h.
-- `panel/`: the panel (iframe in BasalMind's modal) and setup pages (top-level), served
-  from the release bytes (`npm run assets:build` -> `src/panel_assets.generated.js`).
-- `schema/postmessage.js` + `schema/host.js`: the content-free message contract, and the
-  helper BasalMind's page uses (origin + source checks, pinned target origin).
-- `release/release.mjs`: release manifest over code, assets, bindings, migrations and homes,
-  signed by two distinct pinned keys (`release/keys.json` is empty until the real keys exist,
-  so verification fails closed).
-
-Contract: `docs/panel-api.md`. Browser proof: `test/e2e/` (local `wrangler dev` + Playwright).
-A pod WITH `OWNER_DID` is a legacy (path A) pod; panel routes do not exist on it and signed
-routes do not exist on a panel pod.
