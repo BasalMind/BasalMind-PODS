@@ -59,6 +59,12 @@ describe("pages and headers (served without a DO)", () => {
     expect(facets).not.toContain('"money"');
     expect((await SELF.fetch(`${O}/assets/nope.js`)).status).toBe(404);
   });
+  it("unlock names the missing pod key and asks the browser for this device or a phone (BL#22206)", async () => {
+    const js = await (await SELF.fetch(`${O}/assets/panel.js`)).text();
+    expect(js).toContain('"This device has no key for your pod yet. On a device that has one, use Add a device."');
+    expect(js).toContain('e.name === "NotAllowedError" ? NO_KEY_HERE : "That didn\'t work. Try again."');
+    expect(js).toContain('hints: ["client-device", "hybrid"]');
+  });
   it("no CORS anywhere: OPTIONS 404, no allow-origin header; JSON is no-store + CORP same-origin", async () => {
     expect((await SELF.fetch(`${O}/panel/api/unlock/begin`, { method: "OPTIONS" })).status).toBe(404);
     const r = await SELF.fetch(`${O}/status`);

@@ -357,6 +357,7 @@ function setReceipt(r) {
 }
 
 // ---------- unlock / lock ----------
+const NO_KEY_HERE = "This device has no key for your pod yet. On a device that has one, use Add a device.";
 async function assertion(begin) {
   const cred = await navigator.credentials.get({
     publicKey: {
@@ -365,6 +366,8 @@ async function assertion(begin) {
       userVerification: "required",
       allowCredentials: [],
       timeout: begin.timeout_ms,
+      // BL#22206: offer this device's own key first, then a phone by QR; a browser that does not know hints ignores them
+      hints: ["client-device", "hybrid"],
     },
   });
   const r = cred.response;
@@ -391,7 +394,9 @@ async function doUnlock() {
   try {
     a = await assertion(begin);
   } catch (e) {
-    S.msg = "That didn't work. Try again.";
+    // BL#22206: the browser answers NotAllowedError when this device holds no pod key (or the sheet was closed; it does not say which), so point to Add a device,
+    // which is started on a device that already has a key (the pod key is bound to this pod's own host, not to BasalMind sign-in)
+    S.msg = e && e.name === "NotAllowedError" ? NO_KEY_HERE : "That didn't work. Try again.";
     return setView("locked");
   }
   let out;
