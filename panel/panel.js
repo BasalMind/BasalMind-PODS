@@ -358,6 +358,11 @@ function setReceipt(r) {
 
 // ---------- unlock / lock ----------
 const NO_KEY_HERE = "This device has no key for your pod yet. On a device that has one, use Add a device.";
+// BL#22206: the browser answers NotAllowedError when this device holds no pod key (or the sheet was closed; it does not say which), so point to Add a device,
+// which is started on a device that already has a key (the pod key is bound to this pod's own host, not to BasalMind sign-in)
+function keyFailMsg(e) {
+  return e && e.name === "NotAllowedError" ? NO_KEY_HERE : "That didn't work. Try again.";
+}
 async function assertion(begin) {
   const cred = await navigator.credentials.get({
     publicKey: {
@@ -394,9 +399,7 @@ async function doUnlock() {
   try {
     a = await assertion(begin);
   } catch (e) {
-    // BL#22206: the browser answers NotAllowedError when this device holds no pod key (or the sheet was closed; it does not say which), so point to Add a device,
-    // which is started on a device that already has a key (the pod key is bound to this pod's own host, not to BasalMind sign-in)
-    S.msg = e && e.name === "NotAllowedError" ? NO_KEY_HERE : "That didn't work. Try again.";
+    S.msg = keyFailMsg(e);
     return setView("locked");
   }
   let out;
@@ -666,7 +669,7 @@ async function doRemoveDevice(p) {
   try {
     a = await assertion(begin);
   } catch (e) {
-    S.msg = "That didn't work. Try again.";
+    S.msg = keyFailMsg(e);      // remove-device signs with this device's key too (BL#22206)
     return render();
   }
   try {

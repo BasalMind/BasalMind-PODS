@@ -63,6 +63,8 @@ describe("pages and headers (served without a DO)", () => {
     const js = await (await SELF.fetch(`${O}/assets/panel.js`)).text();
     expect(js).toContain('"This device has no key for your pod yet. On a device that has one, use Add a device."');
     expect(js).toContain('e.name === "NotAllowedError" ? NO_KEY_HERE : "That didn\'t work. Try again."');
+    expect(js.match(/S\.msg = keyFailMsg\(e\);/g)).toHaveLength(2);         // unlock and remove-device
+    expect(js).not.toMatch(/a = await assertion\(begin\);\s*\} catch \(e\) \{\s*S\.msg = "That didn't work/);
     expect(js).toContain('hints: ["client-device", "hybrid"]');
   });
   it("no CORS anywhere: OPTIONS 404, no allow-origin header; JSON is no-store + CORP same-origin", async () => {
