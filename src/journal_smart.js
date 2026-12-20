@@ -73,8 +73,12 @@ function reserve(sql, chars) {
   return true;
 }
 
+// A call that never answers would hold up every later run, so it is given up on.
+const EMBED_WAIT_MS = 25000;
 async function embed(env, texts) {
-  const out = await env.AI.run(MODEL, { text: texts });
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("embed_timeout")), EMBED_WAIT_MS); });
+  const out = await Promise.race([env.AI.run(MODEL, { text: texts }), late]).finally(() => clearTimeout(timer));
   if (!Array.isArray(out?.data) || out.data.length !== texts.length) throw new Error("bad_embedding");
   return out.data.map(normalize);
 }
