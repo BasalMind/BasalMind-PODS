@@ -18,6 +18,13 @@ if (MODE === "setup") {
   bindNonce = n ? n[1] : "";
   history.replaceState(null, "", location.pathname);
 }
+// Add a device opened from a top-level journal page says where to go back to. A path on this pod only.
+let backTo = null;
+if (MODE === "add") {
+  const b = /(?:^#|&)back=([a-z_]{1,32})(?:&|$)/.exec(location.hash);
+  backTo = b ? "/open/" + b[1] : null;
+  history.replaceState(null, "", location.pathname);
+}
 
 class ApiError extends Error {
   constructor(code, status) {
@@ -175,7 +182,14 @@ async function runAdd() {
       createOptions(null, location.hostname, fromB64u(next.user_id), fromB64u(next.challenge), next.timeout_ms)
     );
     const out = await post("/setup/api/add/finish", { challenge: next.challenge, asserted_by: next.asserted_by, credential: credOut(made) });
-    done("This device can now open your private space.", out.return_url);
+    // Jonah 2026-12-20: adding a device must not send the person to BasalMind. The journal stays open in the tab (or page) they came from.
+    button.remove();
+    if (backTo) {
+      setMsg(true, "This device can now open your private space.");
+      app.querySelector(".setup").append(el("p", {}, el("a", { class: "home-link", href: backTo, text: "Back" })));
+    } else {
+      setMsg(true, "This device can now open your private space. Close this tab to go back to where you were.");
+    }
   } catch (e) {
     button.disabled = false;
     setMsg(false, errorText(e));

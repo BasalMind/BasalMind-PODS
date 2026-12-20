@@ -3,21 +3,40 @@
 import { makeSafety } from "./journal_safety.js";
 import { SAFETY_DATA } from "./journal_rules.js";
 import { PROMPTS, promptText } from "./journal_prompts.js";
+import { stemsOf, wordMatches } from "./journal_words.js";
 
 export const PAGE = 10;
 export const NOTE_NOT_STORED = "BasalMind does not store what you keep here. It is kept in your own pod, in your own Cloudflare account.";
 export const NOTE_SECURE = "You are in charge of keeping your Cloudflare account and your devices secure.";
-export const NOTE_SEARCH = "Search looks for your words on this device. It does not interpret them or give advice.";
+export const NOTE_SEARCH = "Search looks for your words, other forms of them and a few related words, on this device. It gives no advice.";      // DRAFT
+export const NOTE_SEARCH_SMART = "Search looks for your words on this device. With Smarter search on, the AI model in your own Cloudflare account also reads what you type and the entries you marked, to find matches by meaning. It gives no advice.";
+export const SMART_LABEL = "Smarter search";
+export const MARK_LABEL = "Let my own AI read this entry";
+export const MARK_SHORT = "AI";      // the small mark on a card
+export const SMART_ON = "Also finds marked entries by meaning, using the AI in your Cloudflare account.";
+export const SMART_DOWN = "Smarter search is not available right now. Showing word matches.";
 export const ALWAYS = "If you are having an emergency, call 911.";
 export const VOICE_TIP = "Tip: tap the microphone on your keyboard to talk instead of type.";      // DRAFT
 export const VOICE_WHO = "Voice typing is done by your phone's maker (Apple or Google).";      // DRAFT, counsel list
-export const COUNT_FROM = 500;      // "characters left" shows from here to the end
 export const SEARCH_MAX = 500;
 export const NOT_DELETED = "Nothing was deleted. Try again.";
 export const DELETE_UNSURE = "We couldn't confirm whether your entries were deleted. Open your journal again to check.";
 // A journal entry is for its writer only: no browser or add-on spelling service is offered the words (an enhanced spell check sends them out).
 export const PRIVATE_INPUT = { autocomplete: "off", spellcheck: "false", autocorrect: "off", autocapitalize: "off", writingsuggestions: "false", "data-gramm": "false", "data-gramm_editor": "false" };
 const DELETE_ALL_ASK = "Delete every journal entry? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days.";
+
+// An on/off switch with its state in words, used for "may my own AI read this". Off unless the person turns it on; Save never changes it.
+export function markSwitch(el, label, on, change) {
+  const state = el("span", { class: "switch-state", text: on ? "On" : "Off" });
+  const node = el("button", { type: "button", role: "switch", class: "switch", id: "ai_may_read", "aria-checked": on ? "true" : "false", "aria-label": label,
+    onclick: () => {
+      on = !on;
+      node.setAttribute("aria-checked", on ? "true" : "false");
+      state.textContent = on ? "On" : "Off";
+      change(on);
+    } }, el("span", { class: "switch-label", text: label }), el("span", { class: "switch-track", "aria-hidden": "true" }), state);
+  return node;
+}
 
 // The card shows the first line only (CSS cuts it at two lines); the whole entry opens on a tap.
 export function preview(text) {
@@ -27,11 +46,19 @@ export function preview(text) {
 
 const fold = (s) => String(s || "").normalize("NFKC").toLowerCase();
 
-// Every word the person typed must appear in the entry. Newest day first. No score, no ranking claim.
+// Every word the person typed must be found in the entry. Entries with the typed words themselves come first, then those found only by another
+// word form or a related word (in the person's own text, never in our question or topic name). Newest day first within each.
 export function searchEntries(items, query) {
   const words = fold(query).split(/\s+/).filter(Boolean);
-  const hit = (it) => words.every((w) => fold(promptText(it.prompt) + " " + it.text + " " + it.day + " " + String(it.thing).replace(/_/g, " ")).includes(w));
-  return items.filter(hit).sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(b.updated_at).localeCompare(String(a.updated_at)));
+  const exact = [], near = [];
+  for (const it of items) {
+    const all = fold(promptText(it.prompt) + " " + it.text + " " + it.day + " " + String(it.thing).replace(/_/g, " "));
+    if (words.every((w) => all.includes(w))) { exact.push(it); continue; }
+    const stems = stemsOf(fold(it.text));
+    if (words.every((w) => all.includes(w) || wordMatches(w, stems))) near.push(it);
+  }
+  const newest = (a, b) => String(b.day).localeCompare(String(a.day)) || String(b.updated_at).localeCompare(String(a.updated_at));
+  return [...exact.sort(newest), ...near.sort(newest)];
 }
 
 export const exportJson = (items) => JSON.stringify({ entries: items }, null, 2) + "\n";
@@ -100,7 +127,8 @@ export function makeJournal(d) {
         list.replaceChild(next, item);
         next.firstChild.focus();
       } },
-      el("span", { class: "main", text: it.day + " - " + String(it.thing).replace(/_/g, " ") }), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
+      el("span", { class: "main" }, it.day + " - " + String(it.thing).replace(/_/g, " "),
+        it.ai_may_read ? el("span", { class: "journal-mark", title: "Your own AI may read this entry", "aria-label": "Your own AI may read this entry", text: MARK_SHORT }) : null), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
     if (!open) return el("div", { class: "item journal-item" }, head);
     return el("div", { class: "item journal-item" }, head,
       promptText(it.prompt) ? el("div", { class: "journal-note", text: promptText(it.prompt) }) : null,
@@ -110,12 +138,34 @@ export function makeJournal(d) {
         btn("Delete", () => d.remove(it), "", { "aria-label": "Delete the entry of " + it.day })));
   }
 
+  // Word matches first; with Smarter search on, the entries close in meaning to THIS query follow them.
+  function results() {
+    const found = searchEntries(d.items(), query);
+    const s = d.smart;
+    if (!s || !s.on || !query.trim() || s.q !== query.trim()) return found;
+    const seen = new Set(found.map((it) => it.id));
+    const byId = new Map(d.items().map((it) => [it.id, it]));
+    return found.concat(s.ids.filter((id) => !seen.has(id) && byId.has(id)).map((id) => byId.get(id)));
+  }
+
+  let redraw = () => {};
+
+  // Turning it ON needs BasalMind's page (it shows the words and records the yes). Turning it OFF works anywhere, the pod's own tab included.
+  function smartRow() {
+    const s = d.smart;
+    if (!s || !s.available || (!d.framed && !s.on)) return null;
+    const toggle = el("button", { type: "button", class: "pill", id: "smart", "aria-pressed": s.on ? "true" : "false", onclick: d.smartToggle }, SMART_LABEL + (s.on ? ": on" : ": off"));
+    return el("div", { class: "journal-smart" }, toggle, s.on ? el("span", { class: "journal-note", text: SMART_ON }) : null,
+      s.error ? el("span", { class: "journal-note", role: "alert", text: "Couldn't change Smarter search. Try again." }) : null);
+  }
+
   function drawList(box, more) {
     box.textContent = "";
     more.textContent = "";
-    const found = searchEntries(d.items(), query);
+    const found = results();
     if (!d.items().length) box.append(el("div", { class: "empty", text: "Nothing here yet." }));
     else if (!found.length) box.append(el("div", { class: "empty", text: "No results match your search" }));
+    if (d.smart && d.smart.on && query.trim() && d.smart.stopped && d.smart.q === query.trim()) box.append(el("p", { class: "journal-note", role: "status", text: SMART_DOWN }));
     for (const it of found.slice(0, shown)) box.append(entryEl(it));
     if (found.length > shown) more.append(btn("Show more", () => { shown += PAGE; drawList(box, more); }, "", { id: "more" }));
     return found;
@@ -158,8 +208,10 @@ export function makeJournal(d) {
       searchFlag = safety().check(query);
       fillFlag(helpSlot);
       reveal(helpSlot);
-      foot.textContent = footText(thingsOf(drawList(list, more)));      // the helpline follows what the search shows
+      redraw();
+      if (d.smartQuery) d.smartQuery(query);
     });
+    redraw = () => { foot.textContent = footText(thingsOf(drawList(list, more))); };      // the helpline follows what the search shows
     const tools = asking
       ? el("div", { class: "journal-help" }, el("p", { text: DELETE_ALL_ASK }), el("div", { class: "error", role: "alert", text: error }),
           el("div", { class: "row" }, btn("Delete all entries", doErase, "danger", { id: "erase-yes" }), btn("Keep them", () => { asking = false; error = ""; d.render(); }, "", { id: "erase-no" })))
@@ -168,7 +220,7 @@ export function makeJournal(d) {
           d.framed ? null : btn("Download everything (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
           btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
     const notes = el("div", { class: "journal-about" },
-      el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: NOTE_SEARCH }),
+      el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: d.smart && d.smart.on ? NOTE_SEARCH_SMART : NOTE_SEARCH }),
       d.framed ? el("p", { class: "journal-note", text: "To download your entries, open your pod in its own tab." }) : null);
     notes.hidden = !about;
     const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this journal", title: "About this journal", "aria-expanded": about ? "true" : "false",
@@ -176,7 +228,7 @@ export function makeJournal(d) {
     return el("div", { class: "panel journal" },
       el("div", { class: "journal-bar" }, btn("Write an entry", d.add, "primary", { id: "add" }), info, d.footer()),
       notes, d.receipt(),
-      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search),
+      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search), smartRow(),
       el("div", { class: "journal-scroll" }, list, more, tools),
       foot);
   }
@@ -208,6 +260,8 @@ export function makeJournal(d) {
   return {
     view,
     promptField,
+    flags: (text) => !!safety().check(text),
+    redrawList: () => redraw(),
     // Read at the moment Save is tapped, before anything is sent: a failed save, a lost session or a missing field still shows the lines. Never blocks a save.
     submitted(text) {
       if (!String(text || "").trim()) return;      // an empty tap on Save never clears what an earlier save raised

@@ -100,6 +100,7 @@ export async function buildManifest({ release, bundleDir, wrangler = readWrangle
     bindings: {
       durable_objects: wrangler.durable_objects.bindings,
       version_metadata: wrangler.version_metadata ?? null,
+      ai: wrangler.ai ?? null,
       per_pod_vars: PER_POD_VARS,
     },
     migrations: wrangler.migrations,

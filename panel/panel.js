@@ -4,15 +4,16 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
-import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, COUNT_FROM } from "/assets/journal.js";
+import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL, markSwitch } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
+import { makePlans } from "/assets/plans.js";
 
 const FRAMED = window.parent !== window;
 const TIMEOUT_MS = 3000;
 const ERASE_TIMEOUT_MS = 15000;
 const HEIGHTS = { locked: 320, list: 560, form: 720 };
 // cutback-journal-1: facets whose saves BasalMind's page is never told about (when and how often someone writes is theirs alone).
-const QUIET_FACETS = ["journal"];
+const QUIET_FACETS = ["journal", "plans"];
 const NAME_RE = /^[a-z][a-z0-9_]{1,31}$/;
 const FIELD_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const EVENT_TEXT = {
@@ -78,6 +79,10 @@ function parseIn(d) {
     return { type: "show", facet: d.facet, list: d.list };
   }
   if (d.type === "lock") return keysAre(d, ["type"]) ? { type: "lock" } : null;
+  if (d.type === "smart_search_ok") {
+    if (!keysAre(d, ["type", "nonce", "version"]) || !isStr(d.nonce, 36, 36) || !isStr(d.version, 1, 40)) return null;
+    return { type: "smart_search_ok", nonce: d.nonce, version: d.version };
+  }
   return null;
 }
 
@@ -89,6 +94,7 @@ window.addEventListener("message", (event) => {
   // Release 1 (medical-safety-fixes-1): no inbound text at all -- the old text-filling message is removed (no live sender); only show and lock come in.
   if (m.type === "show") onShow(m);
   else if (m.type === "lock") doLock();
+  else if (m.type === "smart_search_ok") smartAgreed(m);
 });
 
 function onShow(m) {
@@ -97,6 +103,8 @@ function onShow(m) {
   const changed = m.facet !== S.facet;
   S.facet = m.facet;
   journal.reset();
+  plans.reset();
+  smartReset();
   const lists = Object.keys(FACETS[m.facet].lists);
   S.list = m.list && lists.includes(m.list) ? m.list : lists[0];
   S.form = null;
@@ -153,6 +161,8 @@ async function api(path, { method = "POST", body, auth = false, timeout = TIMEOU
 function dropToken() {
   const was = token !== null;
   journal.reset();
+  plans.reset();
+  smartReset();
   token = null;
   S.data = null;
   if (!QUIET_FACETS.includes(S.facet)) S.form = null;      // an unsaved journal entry stays in memory and comes back after unlock
@@ -225,7 +235,7 @@ function setView(v) {
 }
 function render() {
   app.textContent = "";
-  const list = S.facet === "journal" ? () => journal.view() : viewList;
+  const list = S.facet === "journal" ? () => journal.view() : S.facet === "plans" ? () => plans.view(S.list) : viewList;
   const fn = { locked: viewLocked, summary: viewSummary, list, form: viewForm, devices: viewDevices, down: viewDown }[S.view];
   app.append(fn());
   sendHeight(viewHeight());
@@ -237,7 +247,7 @@ function viewLocked() {
     { class: "panel centered" },
     el("h1", { text: "Unlock your " + facetTitle().toLowerCase() }),
     S.form ? el("p", { class: "journal-note", text: "Your unsaved entry is safe. Unlock to keep writing." }) : null,
-    S.facet === "journal" ? journal.flagBox() : null,
+    S.facet === "journal" ? journal.flagBox() : S.facet === "plans" ? plans.flagBox() : null,
     S.msg ? el("p", { class: "error", role: "alert", text: S.msg }) : null,
     btn("Unlock", doUnlock, "primary", { id: "unlock" })
   );
@@ -248,7 +258,7 @@ function viewDown() {
     "div",
     { class: "panel centered" },
     el("p", { role: "alert", text: "Your private space isn't answering right now." }),
-    S.facet === "journal" ? journal.flagBox() : null,
+    S.facet === "journal" ? journal.flagBox() : S.facet === "plans" ? plans.flagBox() : null,
     btn("Try again", () => {
       const r = S.retry;
       S.retry = null;
@@ -266,6 +276,7 @@ function viewSummary() {
   const s = S.summary || {};
   const box = el("div", { class: "panel centered" }, el("h1", { text: "Welcome back" }));
   if (S.facet === "journal") box.append(journal.flagBox());
+  if (S.facet === "plans") box.append(plans.flagBox());
   if (s.last_opened_at) box.append(el("p", { class: "muted", text: "Last opened " + fmtTime(s.last_opened_at) + "." }));
   if (s.failed_unlocks > 0) box.append(el("p", { text: s.failed_unlocks + " failed unlock " + (s.failed_unlocks === 1 ? "try" : "tries") + " since then." }));
   for (const ev of s.events || []) {
@@ -480,6 +491,7 @@ async function loadFacet() {
   const r = await guarded(() => api("/panel/api/facet/" + S.facet, { method: "GET", auth: true }), loadFacet);
   if (!r) return;
   S.data = r;
+  if (S.facet === "journal") smartLoad();
   const lists = currentLists();
   if (!S.list || !lists.includes(S.list)) S.list = lists[0];
   setView(S.form ? "form" : "list");
@@ -489,7 +501,7 @@ async function loadFacet() {
 function newForm(list, mode, item) {
   const values = {};
   if (!item && S.facet === "journal") values.day = journal.today();
-  if (item) for (const f of specFields(list)) if (item[f.name] != null) values[f.name] = String(item[f.name]);
+  if (item) for (const f of specFields(list)) if (item[f.name] != null) values[f.name] = f.name === "ai_may_read" ? !!item[f.name] : String(item[f.name]);
   return { list, mode, itemId: item ? item.id : crypto.randomUUID(), values, error: "", saving: false, attempt: null };
 }
 function openForm(list, mode, item) {
@@ -512,7 +524,13 @@ function viewForm() {
   const err = el("div", { class: "error", role: "alert", "aria-live": "assertive" });
   err.textContent = F.error;
   const prompts = isJournal ? journal.promptField(F) : null;
+  // The person's own yes for any AI, per entry, first in the form so it is on screen without scrolling. Shown where the pod has an AI at all.
+  if (isJournal && smart.available) {
+    const mark = markSwitch(el, MARK_LABEL, !!F.values.ai_may_read, (on) => { F.values.ai_may_read = on; });
+    form.append(el("div", { class: "journal-markrow" }, mark));
+  }
   for (const f of specFields(l)) {
+    if (f.name === "ai_may_read") continue;      // the switch above
     if (prompts && f.name === "prompt") {
       form.append(prompts.node);
       continue;
@@ -550,11 +568,12 @@ function viewForm() {
       const count = isJournal && long ? el("p", { class: "journal-note journal-count" }) : null;
       const counted = () => {
         if (!count) return;
-        const left = f.max - inp.value.length;
-        count.setAttribute("aria-live", left % 100 === 0 ? "polite" : "off");      // a screen reader hears each hundred, not each key
-        count.textContent = left <= COUNT_FROM ? left + " characters left" : "";
+        const left = Math.max(0, f.max - inp.value.length);
+        count.setAttribute("aria-live", left % 100 === 0 && left < f.max ? "polite" : "off");      // a screen reader hears each hundred, not each key
+        count.textContent = left + " characters left";
       };
-      inp.addEventListener("input", () => {
+      // compositionend too: some phone keyboards and dictation finish their words without a last "input".
+      for (const type of ["input", "compositionend"]) inp.addEventListener(type, () => {
         F.values[f.name] = inp.value;
         counted();
       });
@@ -562,8 +581,9 @@ function viewForm() {
       // With a phone's keyboard open the frame is short: the text box comes into view, Save stays pinned above it.
       if (isJournal && long) inp.addEventListener("focus", () => setTimeout(() => { if (document.activeElement === inp && !F.error) inp.scrollIntoView({ block: "nearest" }); }, 300));      // never over an error message
       const cls = !isJournal ? "field" : long ? "field journal-textfield" : f.name === "day" ? "field journal-day" : "field";
-      form.append(el("div", { class: cls }, el("label", { for: id, text: label + (f.required ? "" : " (optional)") }), inp,
-        count, isJournal && long ? el("p", { class: "journal-note", text: VOICE_TIP }) : null, isJournal && long ? el("p", { class: "journal-note", text: VOICE_WHO }) : null));
+      const lab = el("label", { for: id, text: label + (f.required ? "" : " (optional)") });
+      form.append(el("div", { class: cls }, count ? el("div", { class: "journal-labelrow" }, lab, count) : lab, inp,
+        isJournal && long ? el("p", { class: "journal-note", text: VOICE_TIP }) : null, isJournal && long ? el("p", { class: "journal-note", text: VOICE_WHO }) : null));
     }
   }
   const save = el("button", { type: "submit", class: "primary", id: "save", text: "Save", disabled: F.saving });
@@ -594,6 +614,10 @@ async function doSave() {
   if (S.facet === "journal") journal.submitted(F.values.text || "");
   const value = {};
   for (const f of specFields(l)) {
+    if (f.name === "ai_may_read") {
+      value[f.name] = !!F.values[f.name];
+      continue;
+    }
     const v = (F.values[f.name] || "").trim();
     if (!v) {
       if (f.required) {
@@ -659,13 +683,14 @@ async function doRemove(list, item) {
   try {
     out = await api("/panel/api/facet/" + S.facet + "/ops", { auth: true, body });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return;
+    if (e instanceof ApiError && e.status === 401) return false;
     setReceipt({ error: e instanceof NetError ? "Your private space isn't answering right now." : "Couldn't remove. Try again." });
-    return;
+    return false;
   }
   setReceipt({ kind: "remove", receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
   send({ type: "saved", facet: S.facet, op_id: out.op_ids[0] });
   await refreshQuiet();
+  return true;
 }
 
 async function doUndo() {
@@ -706,6 +731,9 @@ async function doForget() {
 }
 
 // ---------- devices ----------
+// Back from the "add a device" tab: the open list reads itself again, so the new device shows.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.view === "devices") doDevices(); });
+
 async function doDevices() {
   const r = await guarded(() => api("/panel/api/passkeys", { method: "GET", auth: true }), doDevices);
   if (!r) return;
@@ -768,7 +796,7 @@ function doAddDevice() {
     const dm = document.querySelector(".panel .error[role=alert]");
     if (dm && S.view === "devices") dm.textContent = S.msg;
   } else {
-    location.assign("/setup/add");
+    location.assign("/setup/add#back=" + encodeURIComponent(S.facet));
   }
 }
 
@@ -794,10 +822,87 @@ async function eraseAll() {
   setReceipt(null);
   await refreshQuiet();
 }
+// ---------- smarter search (the person's own Workers AI; src/journal_smart.js) ----------
+const SMART_WAIT_MS = 900;      // after the last key: the model is never asked per keystroke
+const SMART_TIMEOUT_MS = 30000;
+const smart = { available: false, on: false, q: "", ids: [], stopped: false, error: false };
+let smartAsk = null, smartTimer = null;
+function smartReset() {
+  clearTimeout(smartTimer);
+  Object.assign(smart, { available: false, on: false, q: "", ids: [], stopped: false, error: false });
+  smartAsk = null;
+}
+const smartApi = (path, opts) => api("/panel/api/facet/journal/" + path, { auth: true, ...opts });
+async function smartLoad() {
+  try {
+    Object.assign(smart, await smartApi("smart", { method: "GET" }));
+  } catch (e) {
+    return;      // no switch: word search works as before
+  }
+  if (S.view === "list") render();
+}
+async function smartSet(body) {
+  try {
+    Object.assign(smart, await smartApi("smart", { body }), { q: "", ids: [], stopped: false, error: false });
+  } catch (e) {
+    smart.error = true;
+  }
+  if (S.view === "list") render();
+}
+function smartToggle() {
+  if (smart.on) {
+    send({ type: "smart_search_off" });
+    smartSet({ on: false });
+  } else {
+    smartAsk = crypto.randomUUID();
+    send({ type: "smart_search_ask", nonce: smartAsk });
+  }
+}
+function smartAgreed(m) {
+  if (!smartAsk || m.nonce !== smartAsk || !token) return;
+  smartAsk = null;
+  smartSet({ on: true, version: m.version });
+}
+function smartQuery(q) {
+  clearTimeout(smartTimer);
+  const text = q.trim();
+  if (!smart.on || text.length < 3 || journal.flags(text)) return;
+  smartTimer = setTimeout(async () => {
+    let out;
+    try {
+      out = await smartApi("search", { body: { q: text }, timeout: SMART_TIMEOUT_MS });
+    } catch (e) {
+      out = { ids: [], stopped: true };
+    }
+    Object.assign(smart, { q: text, ids: out.ids || [], stopped: !!out.stopped });
+    if (S.view === "list") journal.redrawList();
+  }, SMART_WAIT_MS);
+}
 const journal = makeJournal({
-  el, btn, render: () => render(), framed: FRAMED, footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  smart, framed: FRAMED, smartToggle, smartQuery,
+  el, btn, render: () => render(), footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: () => (S.data && S.data.lists ? S.data.lists.entries || [] : []),
   add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll,
+});
+
+// ---------- plans (cutback-journal-1) ----------
+// One write; null when saved, else why not. The receipt, Undo and Delete now are the journal's.
+async function writeOp(op, receipt_id) {
+  let out;
+  try {
+    out = await api("/panel/api/facet/plans/ops", { auth: true, body: { receipt_id, ops: [op] } });
+  } catch (e) {
+    return e instanceof NetError ? "network" : "refused";
+  }
+  setReceipt({ kind: op.op, receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
+  send({ type: "saved", facet: "plans", op_id: out.op_ids[0] });
+  await refreshQuiet();
+  return null;
+}
+const plans = makePlans({
+  el, btn, framed: FRAMED, render: () => render(), footer: () => footerEl(), tabs: () => tabsEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  items: (thing) => (S.data && S.data.lists ? S.data.lists[thing] || [] : []),
+  write: writeOp, remove: (thing, item) => doRemove(thing, item),
 });
 
 // ---------- start ----------

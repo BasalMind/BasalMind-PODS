@@ -35,20 +35,20 @@ export default defineConfig({
   test: {
     projects: [
       {
-        plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: { ...common, OWNER_DID } } })],
+        plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: { ...common, OWNER_DID } } })],
         test: { name: "pod", include: ["test/**/*.test.js"], exclude: ["test/no-owner/**", "test/schema/**", "test/panel/**", "test/release/**"] },
       },
       {
         // A second binding set with NO OWNER_DID: proves the fail-closed path.
-        plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: { ...common } } })],
+        plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: { ...common } } })],
         test: { name: "no-owner", include: ["test/no-owner/**/*.test.js"] },
       },
       {
-        plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: panelBindings("genesis", PANEL_POD.genesis) } })],
+        plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: panelBindings("genesis", PANEL_POD.genesis) } })],
         test: { name: "panel", include: ["test/panel/**/*.test.js"], exclude: ["test/panel/recovery*.test.js"] },
       },
       {
-        plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: panelBindings("recovery", PANEL_POD.recovery) } })],
+        plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: panelBindings("recovery", PANEL_POD.recovery) } })],
         test: { name: "panel-recovery", include: ["test/panel/recovery*.test.js"] },
       },
       {

@@ -19,9 +19,10 @@ import { facet as health } from "./facets/health.js";
 import { facet as money } from "./facets/money.js";
 import { facet as memoir } from "./facets/memoir.js";
 import { facet as journal } from "./facets/journal.js";
+import { facet as plans } from "./facets/plans.js";
 
 export const SPEC_VERSION = 1;
-export const FACETS = [health, money, memoir, journal];
+export const FACETS = [health, money, memoir, journal, plans];
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = join(HERE, "dist");
 

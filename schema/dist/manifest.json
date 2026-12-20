@@ -43,9 +43,20 @@
       "home": "customer_pod",
       "json_schema_file": "journal.schema.json",
       "sqlite_file": "journal.sqlite.sql",
-      "sha256": "150e33e6a05f275beabc3becf266bf1148c831b4bb64bae8cbc2190be4d7b8fc"
+      "sha256": "3ed7230280dbd51ab2e77d53cc4f0ce5be28feb7073b927d83559b3ffe866365"
+    },
+    {
+      "name": "plans",
+      "version": 1,
+      "status": "stable",
+      "deployable": true,
+      "category": "hipaa_adjacent",
+      "home": "customer_pod",
+      "json_schema_file": "plans.schema.json",
+      "sqlite_file": "plans.sqlite.sql",
+      "sha256": "311c91839cab222273804ffd8cfbb36d1e403a39f9d2d41bf8f26b0e761126b6"
     }
   ],
-  "spec_cid": "bafkreifrbz5rtvvzcou6sgb3qgewryogg6slcdgtetzgw6q2z5p6pqhige",
+  "spec_cid": "bafkreifodcpxe4esjzb3ifhnlv2pher3amteekoldgymx7b6evschzn42y",
   "signature": null
 }
