@@ -78,6 +78,8 @@ export function makeJournal(d) {
     return slot;
   }
   const flagBox = () => fillFlag(el("div", { "data-role": "journal-flag" }));
+  // The words that just appeared are brought on screen (with the keyboard open they can start below the pinned 911 line).
+  const reveal = (slot) => { const box = slot.firstElementChild; if (box && box.scrollIntoView) box.scrollIntoView({ block: "nearest" }); };
 
   function helpline(things) {
     const seen = new Map(things.map((t) => [safety().helplines[t] ? safety().helplines[t].contact : "", safety().helplines[t]]));
@@ -137,6 +139,7 @@ export function makeJournal(d) {
       error = e && e.unconfirmed ? DELETE_UNSURE : NOT_DELETED;
     }
     d.render();
+    if (error) document.getElementById("erase-yes").scrollIntoView({ block: "center" });
   }
 
   function view() {
@@ -153,6 +156,7 @@ export function makeJournal(d) {
       shown = PAGE;
       searchFlag = safety().check(query);
       fillFlag(helpSlot);
+      reveal(helpSlot);
       foot.textContent = footText(thingsOf(drawList(list, more)));      // the helpline follows what the search shows
     });
     const tools = asking
@@ -207,7 +211,7 @@ export function makeJournal(d) {
     submitted(text) {
       if (!String(text || "").trim()) return;      // an empty tap on Save never clears what an earlier save raised
       savedFlag = safety().check(text);
-      for (const slot of document.querySelectorAll('[data-role="journal-flag"]')) fillFlag(slot);
+      for (const slot of document.querySelectorAll('[data-role="journal-flag"]')) { fillFlag(slot); reveal(slot); }
     },
     flagBox,
     formFoot(form) { return footLine(form.values.thing ? [form.values.thing] : []); },

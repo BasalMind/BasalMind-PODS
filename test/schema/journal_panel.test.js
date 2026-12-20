@@ -93,6 +93,11 @@ describe("0.1.4 screen", () => {
     expect(preview("\n first \nsecond")).toBe("first ...");
     expect(preview("")).toBe("");
   });
+  it("the 911 / 988 line is never released from the bottom", () => {
+    const css = read("panel/panel.css");
+    expect(css).toContain('.panel.journal > [data-role="journal-helpline"], .panel.journal-form > [data-role="journal-helpline"] { position: sticky;');
+    expect(css).not.toMatch(/journal-help[^{]*journal-helpline[^{]*\{[^}]*position:\s*static/);
+  });
   it("the words Jonah asked for, and no inline style in the panel scripts", () => {
     expect(ALWAYS).toBe("If you are having an emergency, call 911.");
     expect(VOICE_WHO).toBe("Voice typing is done by your phone's maker (Apple or Google).");

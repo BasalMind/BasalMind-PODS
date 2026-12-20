@@ -122,7 +122,6 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .journal-textfield textarea { flex: 1 0 96px; min-height: 96px; resize: none; }      /* the basis, not rows="8", sets the height: the tips stay on screen */
 .journal-textfield .journal-note { margin: 0; }
 .journal-count:empty { display: none; }
-/* the 911 / 988 line stays pinned at the bottom at any height; it lets go only while the safety box (which says the same) is on screen */
+/* the 911 / 988 line stays pinned at the bottom at any height, the safety box on screen or not; what is scrolled into view stops short of it */
 .panel.journal > [data-role="journal-helpline"], .panel.journal-form > [data-role="journal-helpline"] { position: sticky; bottom: -12px; margin: auto 0 -12px; padding: 6px 0 12px; background: var(--bg); border-top: 1px solid var(--line); }
-.panel.journal:has(.journal-help[role="alert"]) > [data-role="journal-helpline"], .panel.journal-form:has(.journal-help[role="alert"]) > [data-role="journal-helpline"] { position: static; }
-.panel.journal-form { scroll-padding: 60px 0 96px; }
+.panel.journal, .panel.journal-form { scroll-padding: 64px 0 96px; }

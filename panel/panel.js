@@ -547,13 +547,20 @@ function viewForm() {
       const inp = long ? el("textarea", { id, "data-field": f.name, maxlength: f.max, rows: 8, ...quiet })
         : el("input", { type: "text", id, "data-field": f.name, maxlength: f.max, ...quiet });
       inp.value = F.values[f.name] || "";
-      const count = isJournal && long ? el("p", { class: "journal-note journal-count", "aria-live": "polite" }) : null;
-      const counted = () => { if (count) count.textContent = f.max - inp.value.length <= COUNT_FROM ? f.max - inp.value.length + " characters left" : ""; };
+      const count = isJournal && long ? el("p", { class: "journal-note journal-count" }) : null;
+      const counted = () => {
+        if (!count) return;
+        const left = f.max - inp.value.length;
+        count.setAttribute("aria-live", left % 100 === 0 ? "polite" : "off");      // a screen reader hears each hundred, not each key
+        count.textContent = left <= COUNT_FROM ? left + " characters left" : "";
+      };
       inp.addEventListener("input", () => {
         F.values[f.name] = inp.value;
         counted();
       });
       counted();
+      // With a phone's keyboard open the frame is short: the text box comes into view, Save stays pinned above it.
+      if (isJournal && long) inp.addEventListener("focus", () => setTimeout(() => inp.scrollIntoView({ block: "nearest" }), 300));
       const cls = !isJournal ? "field" : long ? "field journal-textfield" : f.name === "day" ? "field journal-day" : "field";
       form.append(el("div", { class: cls }, el("label", { for: id, text: label + (f.required ? "" : " (optional)") }), inp,
         count, isJournal && long ? el("p", { class: "journal-note", text: VOICE_TIP }) : null, isJournal && long ? el("p", { class: "journal-note", text: VOICE_WHO }) : null));
@@ -594,6 +601,8 @@ async function doSave() {
         const bad = document.querySelector('[data-field="' + f.name + '"]');
         document.querySelector(".error[role=alert]").textContent = F.error;
         if (bad && (bad.tagName === "INPUT" || bad.tagName === "TEXTAREA")) bad.focus();
+        const jf = document.querySelector(".panel.journal-form");
+        if (jf) jf.scrollTop = 0;      // the error and the safety box lead the form: both are on screen, under Save and over the 911 line
         return;
       }
       continue;
@@ -604,6 +613,7 @@ async function doSave() {
     F.error = "Use the date as YYYY-MM-DD.";
     document.querySelector(".error[role=alert]").textContent = F.error;
     document.querySelector('[data-field="day"]').focus();
+    document.querySelector(".panel.journal-form").scrollTop = 0;
     return;
   }
   const op = F.mode === "add" ? { op: "add", list: l, id: F.itemId, value } : { op: "set", list: l, id: F.itemId, value };
