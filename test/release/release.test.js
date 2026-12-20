@@ -34,6 +34,7 @@ describe("release manifest", () => {
     expect(Object.keys(base.panel_assets)).toEqual(expect.arrayContaining(["/assets/panel.js", "/assets/setup.js", "/assets/facets.js"]));
     expect(base.migrations).toEqual(readWranglerConfig().migrations);
     expect(base.bindings.durable_objects.map((b) => b.name)).toEqual(["POD_ROOT", "FACET_STORE"]);
+    expect(base.bindings.ai).toEqual({ binding: "AI" });      // the pod's own Workers AI (Smarter search)
     expect(base.facets.find((f) => f.name === "health")).toMatchObject({ category: "hipaa_adjacent", home: "customer_pod", deployable: true });
     expect(base.spec_cid).toMatch(/^bafkrei/);
     expect(base.signatures).toEqual([]);

@@ -683,13 +683,14 @@ async function doRemove(list, item) {
   try {
     out = await api("/panel/api/facet/" + S.facet + "/ops", { auth: true, body });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return;
+    if (e instanceof ApiError && e.status === 401) return false;
     setReceipt({ error: e instanceof NetError ? "Your private space isn't answering right now." : "Couldn't remove. Try again." });
-    return;
+    return false;
   }
   setReceipt({ kind: "remove", receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
   send({ type: "saved", facet: S.facet, op_id: out.op_ids[0] });
   await refreshQuiet();
+  return true;
 }
 
 async function doUndo() {

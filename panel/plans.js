@@ -42,12 +42,20 @@ export function makePlans(d) {
         : el("a", { href: CAUTION.url, target: "_blank", rel: "noopener noreferrer", text: CAUTION.text }));
   }
 
+  // A remove that failed keeps the words on screen.
+  async function removePlan(thing, item) {
+    if (!(await d.remove(thing, item))) return;
+    delete drafts[thing];
+    flagged = null;
+    d.render();
+  }
+
   async function save(thing, item) {
     const draft = drafts[thing];
     if (saving || !draft) return;
     const text = draft.text.trim();
     if (!text) {
-      if (item) return d.remove(thing, item).then(() => { delete drafts[thing]; flagged = null; d.render(); });      // an emptied plan is a removed plan
+      if (item) await removePlan(thing, item);      // an emptied plan is a removed plan
       return;
     }
     flagged = both(safety().check(text), null);      // read at the tap, before anything is sent
@@ -66,8 +74,9 @@ export function makePlans(d) {
 
   function view(thing) {
     const item = d.items(thing)[0] || null;
-    const draft = drafts[thing] || (drafts[thing] = { id: crypto.randomUUID(), text: item ? item.text : "", mark: !!(item && item.ai_may_read), stored: item ? item.text : "" });
-    if (item && draft.text === draft.stored && draft.stored !== item.text) Object.assign(draft, { text: item.text, stored: item.text, mark: !!item.ai_may_read });      // untouched: follow the pod
+    const now = { text: item ? item.text : "", mark: !!(item && item.ai_may_read) };
+    const draft = drafts[thing] || (drafts[thing] = { id: crypto.randomUUID(), ...now, stored: now });
+    if (draft.text === draft.stored.text && draft.mark === draft.stored.mark) Object.assign(draft, now, { stored: now });      // untouched: follow the pod
     const count = el("p", { class: "journal-note journal-count" });
     const box = el("textarea", { id: "plan-text", "data-field": "text", rows: 4, maxlength: PLAN_MAX, ...PRIVATE_INPUT, "aria-label": PROMPT });
     box.value = draft.text;
@@ -84,7 +93,7 @@ export function makePlans(d) {
     saveBtn.disabled = saving;
     return el("div", { class: "panel journal plan" },
       d.framed ? null : d.tabs(),
-      el("div", { class: "journal-bar" }, saveBtn, item ? btn("Remove", () => d.remove(thing, item).then(() => { delete drafts[thing]; flagged = null; d.render(); }), "link", { id: "remove" }) : null, info, d.footer()),
+      el("div", { class: "journal-bar" }, saveBtn, item ? btn("Remove", () => removePlan(thing, item), "link", { id: "remove" }) : null, info, d.footer()),
       notes,
       el("div", { class: "journal-scroll" }, d.receipt(), el("div", { class: "error", role: "alert", text: error }), flagBox(),
         el("p", { class: "journal-note", text: PROMPT }), thing === "alcohol" ? caution() : null,
@@ -95,6 +104,7 @@ export function makePlans(d) {
   return {
     view,
     flagBox,
-    reset() { flagged = null; error = ""; },
+    // The help lines a save raised stay through a lost session or a tile switch, like the journal's; the next save or remove replaces them.
+    reset() { error = ""; },
   };
 }

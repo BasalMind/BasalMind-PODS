@@ -108,6 +108,28 @@ describe("smarter journal search", () => {
     expect((await p.search("tired")).ids).toEqual([]);
     expect(sent.flatMap((s) => s.text)).not.toContain("dozed before the mark");
   });
+  it("an entry switched to no while the model is busy with an earlier batch is never sent", async () => {
+    const p = await ready();
+    const long = (i) => "dozed " + i + " " + "x".repeat(4900);
+    for (let i = 0; i < 8; i++) await p.add(long(i));      // two batches
+    await runInDurableObject(store(), async (inst, state) => {
+      let calls = 0;
+      inst.env = { ...inst.env, AI: { run: async (model, { text }) => {
+        sent.push({ model, text });
+        if (++calls === 1) {
+          const first = new Set(text);
+          for (const r of [...state.storage.sql.exec("SELECT id, text FROM journal_entries;")]) {
+            if (!first.has(r.text)) state.storage.sql.exec("UPDATE journal_entries SET ai_may_read = 0 WHERE id = ?;", r.id);
+          }
+        }
+        return { data: text.map(() => [1, 0]) };
+      } } };
+    });
+    await p.turnOn();
+    await p.search("tired");
+    const documents = sent.flatMap((s) => s.text).filter((x) => x.length > 100);
+    expect(documents.length).toBe(sent[0].text.length);      // only the first batch ever left, and once
+  });
   it("a query that trips the safety floor is never sent", async () => {
     const p = await ready();
     await p.turnOn();

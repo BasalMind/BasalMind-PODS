@@ -94,8 +94,17 @@ const dot = (a, b) => {
   return sum;
 };
 
-// Embeds the entries that have no current vector. Returns false when the day's allowance (ours or Cloudflare's) stopped it.
-export async function fillVectors(sql, env) {
+// Embeds the entries that have no current vector. Returns false when the day's allowance (ours or Cloudflare's) stopped it. One run at a time:
+// saves and searches that arrive while one is at the model wait their turn, then find only what is still missing.
+const running = new WeakMap();
+export function fillVectors(sql, env) {
+  const run = () => fillNow(sql, env);
+  const next = (running.get(env) || Promise.resolve()).then(run, run);
+  running.set(env, next);
+  return next;
+}
+
+async function fillNow(sql, env) {
   if (!available(env) || !isOn(sql)) return true;
   const have = new Map(rows(sql, `SELECT item_id, hash FROM journal_vectors;`).map((r) => [r.item_id, r.hash]));
   const todo = [];
@@ -111,7 +120,14 @@ export async function fillVectors(sql, env) {
       chars += todo[0].text.length;
       batch.push(todo.shift());
     }
-    if (!isOn(sql) || !reserve(sql, chars)) return !isOn(sql);
+    // Read again right before sending, with no await in between: an entry switched to no, edited or deleted since the list was made never leaves.
+    if (!isOn(sql)) return true;
+    const current = batch.filter((b) => rows(sql, `SELECT text FROM ai_readable_passages WHERE entry_id = ?;`, b.id)[0]?.text === b.text);
+    if (!current.length) continue;
+    batch.length = 0;
+    batch.push(...current);
+    chars = batch.reduce((n, b) => n + b.text.length, 0);
+    if (!reserve(sql, chars)) return false;
     let vectors;
     try {
       vectors = await embed(env, batch.map((b) => b.text));

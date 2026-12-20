@@ -150,13 +150,13 @@ export function makeJournal(d) {
 
   let redraw = () => {};
 
-  // The switch shows only where BasalMind's page can show the words and record the yes (the journal inside BasalMind).
+  // Turning it ON needs BasalMind's page (it shows the words and records the yes). Turning it OFF works anywhere, the pod's own tab included.
   function smartRow() {
     const s = d.smart;
     if (!s || !s.available || (!d.framed && !s.on)) return null;
-    if (!d.framed) return el("p", { class: "journal-note", text: "Smarter search is on. You can switch it off in your journal on BasalMind." });
     const toggle = el("button", { type: "button", class: "pill", id: "smart", "aria-pressed": s.on ? "true" : "false", onclick: d.smartToggle }, SMART_LABEL + (s.on ? ": on" : ": off"));
-    return el("div", { class: "journal-smart" }, toggle, s.on ? el("span", { class: "journal-note", text: SMART_ON }) : null);
+    return el("div", { class: "journal-smart" }, toggle, s.on ? el("span", { class: "journal-note", text: SMART_ON }) : null,
+      s.error ? el("span", { class: "journal-note", role: "alert", text: "Couldn't change Smarter search. Try again." }) : null);
   }
 
   function drawList(box, more) {
