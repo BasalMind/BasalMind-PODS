@@ -2,6 +2,7 @@
 // them in memory, nothing is kept in the browser, and nothing about them is sent to BasalMind.
 import { makeSafety } from "./journal_safety.js";
 import { SAFETY_DATA } from "./journal_rules.js";
+import { PROMPTS, promptText } from "./journal_prompts.js";
 
 export const PAGE = 10;
 export const NOTE_NOT_STORED = "BasalMind does not store what you keep here. It is kept in your own pod, in your own Cloudflare account.";
@@ -15,12 +16,12 @@ const fold = (s) => String(s || "").normalize("NFKC").toLowerCase();
 // Every word the person typed must appear in the entry. Newest day first. No score, no ranking claim.
 export function searchEntries(items, query) {
   const words = fold(query).split(/\s+/).filter(Boolean);
-  const hit = (it) => words.every((w) => fold(it.text + " " + it.day + " " + String(it.thing).replace(/_/g, " ")).includes(w));
+  const hit = (it) => words.every((w) => fold(promptText(it.prompt) + " " + it.text + " " + it.day + " " + String(it.thing).replace(/_/g, " ")).includes(w));
   return items.filter(hit).sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(b.updated_at).localeCompare(String(a.updated_at)));
 }
 
 export function exportText(items) {
-  return searchEntries(items, "").map((it) => it.day + " - " + String(it.thing).replace(/_/g, " ") + "\n" + it.text + "\n").join("\n");
+  return searchEntries(items, "").map((it) => it.day + " - " + String(it.thing).replace(/_/g, " ") + "\n" + (promptText(it.prompt) ? promptText(it.prompt) + "\n" : "") + it.text + "\n").join("\n");
 }
 
 // The rules are compiled when the journal is first used, never when the page loads: a browser that cannot compile them (lookbehind needs
@@ -54,12 +55,14 @@ export function makeJournal(d) {
     if (!lines.length) lines.push(safety().helplines.something_else);
     return lines.map((h) => (h.name === h.contact ? h.contact : h.name + ": " + h.contact)).join(". ");
   }
-  const footLine = (things) => el("p", { class: "journal-note", "data-role": "journal-helpline", text: ALWAYS + " " + safety().crisisLine + " " + helpline(things) });
+  const footText = (things) => ALWAYS + " " + safety().crisisLine + " " + helpline(things);
+  const footLine = (things) => el("p", { class: "journal-note", "data-role": "journal-helpline", text: footText(things) });
 
   function entryEl(it) {
     const about = String(it.thing).replace(/_/g, " ");
     return el("div", { class: "item" },
-      el("div", { class: "text" }, el("div", { class: "main", text: it.day + " - " + about }), el("div", { class: "journal-text", text: it.text })),
+      el("div", { class: "text" }, el("div", { class: "main", text: it.day + " - " + about }), promptText(it.prompt) ? el("div", { class: "journal-note", text: promptText(it.prompt) }) : null,
+        el("div", { class: "journal-text", text: it.text })),
       el("div", { class: "actions" },
         btn("Edit", () => d.edit(it), "", { "aria-label": "Edit the entry of " + it.day }),
         btn("Delete", () => d.remove(it), "", { "aria-label": "Delete the entry of " + it.day })));
@@ -129,8 +132,31 @@ export function makeJournal(d) {
       d.footer(), footLine(things));
   }
 
+  // The write form's question picker: "Free writing" or one of the thing's fixed questions. Redrawn when the thing changes.
+  function promptField(F) {
+    const box = el("div", { class: "field journal-prompts", role: "group", "aria-label": "A question to start from" });
+    const draw = () => {
+      box.textContent = "";
+      const foot = document.querySelector('[data-role="journal-helpline"]');      // the thing's own helpline follows the pick
+      if (foot) foot.textContent = footText(F.values.thing ? [F.values.thing] : []);
+      const list = PROMPTS[F.values.thing] || [];
+      if (!list.some(([id]) => id === F.values.prompt)) F.values.prompt = "";
+      box.append(el("span", { class: "lbl", text: "A question to start from (optional)" }));
+      if (!list.length) return box.append(el("p", { class: "journal-note", text: "Pick what this is about to see questions." }));
+      const pills = el("div", { class: "pills" });
+      for (const [id, text] of [["", "Free writing"], ...list]) {
+        pills.append(el("button", { type: "button", class: "pill", "data-field": "prompt", "data-value": id, "aria-pressed": F.values.prompt === id ? "true" : "false", text,
+          onclick: () => { F.values.prompt = id; draw(); box.querySelector('[data-value="' + id + '"]').focus(); } }));
+      }
+      box.append(pills);
+    };
+    draw();
+    return { node: box, draw };
+  }
+
   return {
     view,
+    promptField,
     // Never blocks a save: the lines are shown with the list after it.
     saved(value) { flagged = safety().check(value.text); },
     formHelp(form) { return el("div", null, helpBox(flagged), footLine(form.values.thing ? [form.values.thing] : [])); },

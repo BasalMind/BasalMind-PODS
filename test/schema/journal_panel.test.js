@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { searchEntries, exportText } from "../../panel/journal.js";
+import { PROMPTS, promptText } from "../../panel/journal_prompts.js";
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 const items = [
@@ -21,7 +22,7 @@ describe("journal screen", () => {
     for (const it of items) expect(exportText(items)).toContain(it.text);
   });
   it("no network call, storage, log or message of its own; saves and undos are never announced", () => {
-    for (const p of ["panel/journal.js", "panel/journal_safety.js", "panel/journal_rules.js"]) {
+    for (const p of ["panel/journal.js", "panel/journal_safety.js", "panel/journal_rules.js", "panel/journal_prompts.js"]) {
       const s = read(p);
       for (const bad of ["fetch(", "XMLHttpRequest", "sendBeacon", "postMessage", "localStorage", "sessionStorage", "indexedDB", "console.", "WebSocket", "innerHTML"]) {
         expect(s.includes(bad), `${p}: ${bad}`).toBe(false);
@@ -31,5 +32,24 @@ describe("journal screen", () => {
     expect(panel).toContain('const QUIET_FACETS = ["journal"];');
     expect(panel).toContain('if ((msg.type === "saved" || msg.type === "undone") && QUIET_FACETS.includes(msg.facet)) return;');
     expect(panel.match(/postMessage\(/g)).toHaveLength(1);
+  });
+});
+
+describe("guided journaling", () => {
+  it("every thing has 3 to 5 questions, ids are unique and fit the schema, no advice or why-did-you wording", () => {
+    const all = Object.values(PROMPTS).flat();
+    expect(Object.keys(PROMPTS).sort()).toEqual(["alcohol", "doomscrolling", "something_else", "tobacco", "vaping"]);
+    for (const list of Object.values(PROMPTS)) expect(list.length >= 3 && list.length <= 5).toBe(true);
+    expect(new Set(all.map(([id]) => id)).size).toBe(all.length);
+    for (const [id, text] of all) {
+      expect(id.length).toBeLessThanOrEqual(8);
+      expect(text).not.toMatch(/\bwhy\b|\bshould\b|\bfail|\btry to\b/i);
+    }
+  });
+  it("search and download cover the question, the thing and the answer together", () => {
+    const e = [{ thing: "tobacco", day: "2026-12-04", updated_at: "d", prompt: "to1", text: "on the porch" }];
+    expect(searchEntries(e, "urge porch tobacco")).toHaveLength(1);
+    expect(exportText(e)).toContain(promptText("to1"));
+    expect(promptText("nope")).toBe("");
   });
 });

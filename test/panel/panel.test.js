@@ -53,7 +53,7 @@ describe("pages and headers (served without a DO)", () => {
   it("assets come from the release; config pins the app origin; nothing external", async () => {
     const cfg = await (await SELF.fetch(`${O}/assets/config.js`)).text();
     expect(cfg).toContain('APP_ORIGIN = "https://app.basalmind.com"');
-    for (const a of ["panel.js", "panel.css", "setup.js", "facets.js", "labels.js", "did_genesis.js", "b64u.js", "journal.js", "journal_safety.js", "journal_rules.js"]) {
+    for (const a of ["panel.js", "panel.css", "setup.js", "facets.js", "labels.js", "did_genesis.js", "b64u.js", "journal.js", "journal_safety.js", "journal_rules.js", "journal_prompts.js"]) {
       const r = await SELF.fetch(`${O}/assets/${a}`);
       expect(r.status, a).toBe(200);
       const body = await r.text();

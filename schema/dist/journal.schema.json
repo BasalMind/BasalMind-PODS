@@ -26,6 +26,11 @@
               "minLength": 1,
               "maxLength": 10
             },
+            "prompt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8
+            },
             "text": {
               "type": "string",
               "minLength": 1,
@@ -95,6 +100,11 @@
                 "minLength": 1,
                 "maxLength": 10
               },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
+              },
               "text": {
                 "type": "string",
                 "minLength": 1,
@@ -150,6 +160,11 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 10
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
               },
               "text": {
                 "type": "string",

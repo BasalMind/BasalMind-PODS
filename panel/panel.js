@@ -490,7 +490,12 @@ function viewForm() {
   });
   const err = el("div", { class: "error", role: "alert", "aria-live": "assertive" });
   err.textContent = F.error;
+  const prompts = S.facet === "journal" ? journal.promptField(F) : null;
   for (const f of specFields(l)) {
+    if (prompts && f.name === "prompt") {
+      form.append(prompts.node);
+      continue;
+    }
     const label = fieldLabel(l, f.name);
     const id = "f_" + f.name;
     if (f.type === "enum") {
@@ -508,6 +513,7 @@ function viewForm() {
             onclick: () => {
               F.values[f.name] = F.values[f.name] === v && !f.required ? "" : v;
               for (const p of pills.children) p.setAttribute("aria-pressed", p.getAttribute("data-value") === F.values[f.name] ? "true" : "false");
+              if (prompts && f.name === "thing") prompts.draw();
             },
           })
         );

@@ -7,6 +7,7 @@ import { Txt } from "../lib.js";
 export const Entry = z.strictObject({
   thing: z.enum(["alcohol", "doomscrolling", "something_else", "tobacco", "vaping"]),
   day: Txt(10),
+  prompt: z.optional(Txt(8)),
   text: Txt(3000),
 });
 

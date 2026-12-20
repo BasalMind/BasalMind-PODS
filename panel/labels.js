@@ -6,7 +6,7 @@ export const LABELS = {
       entries: {
         title: "Entries",
         add_label: "Write an entry",
-        fields: { thing: "About", day: "Date", text: "What I want to remember" },
+        fields: { thing: "About", day: "Date", prompt: "Question", text: "What I want to remember" },
       },
     },
   },
