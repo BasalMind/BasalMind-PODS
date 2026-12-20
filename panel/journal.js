@@ -139,7 +139,8 @@ export function makeJournal(d) {
       error = e && e.unconfirmed ? DELETE_UNSURE : NOT_DELETED;
     }
     d.render();
-    if (error) document.getElementById("erase-yes").scrollIntoView({ block: "center" });
+    const again = error ? document.getElementById("erase-yes") : null;      // gone when the session ran out and the pod locked
+    if (again) again.scrollIntoView({ block: "center" });
   }
 
   function view() {

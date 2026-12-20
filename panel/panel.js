@@ -560,7 +560,7 @@ function viewForm() {
       });
       counted();
       // With a phone's keyboard open the frame is short: the text box comes into view, Save stays pinned above it.
-      if (isJournal && long) inp.addEventListener("focus", () => setTimeout(() => inp.scrollIntoView({ block: "nearest" }), 300));
+      if (isJournal && long) inp.addEventListener("focus", () => setTimeout(() => { if (document.activeElement === inp && !F.error) inp.scrollIntoView({ block: "nearest" }); }, 300));      // never over an error message
       const cls = !isJournal ? "field" : long ? "field journal-textfield" : f.name === "day" ? "field journal-day" : "field";
       form.append(el("div", { class: cls }, el("label", { for: id, text: label + (f.required ? "" : " (optional)") }), inp,
         count, isJournal && long ? el("p", { class: "journal-note", text: VOICE_TIP }) : null, isJournal && long ? el("p", { class: "journal-note", text: VOICE_WHO }) : null));
@@ -600,7 +600,7 @@ async function doSave() {
         F.error = "Fill in: " + fieldLabel(l, f.name);
         const bad = document.querySelector('[data-field="' + f.name + '"]');
         document.querySelector(".error[role=alert]").textContent = F.error;
-        if (bad && (bad.tagName === "INPUT" || bad.tagName === "TEXTAREA")) bad.focus();
+        if (bad && (bad.tagName === "INPUT" || bad.tagName === "TEXTAREA")) bad.focus({ preventScroll: true });
         const jf = document.querySelector(".panel.journal-form");
         if (jf) jf.scrollTop = 0;      // the error and the safety box lead the form: both are on screen, under Save and over the 911 line
         return;
@@ -612,7 +612,7 @@ async function doSave() {
   if (S.facet === "journal" && !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) {
     F.error = "Use the date as YYYY-MM-DD.";
     document.querySelector(".error[role=alert]").textContent = F.error;
-    document.querySelector('[data-field="day"]').focus();
+    document.querySelector('[data-field="day"]').focus({ preventScroll: true });
     document.querySelector(".panel.journal-form").scrollTop = 0;
     return;
   }
