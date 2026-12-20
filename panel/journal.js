@@ -70,7 +70,7 @@ export function makeJournal(d) {
     more.textContent = "";
     const found = searchEntries(d.items(), query);
     if (!d.items().length) box.append(el("div", { class: "empty", text: "Nothing here yet." }));
-    else if (!found.length) box.append(el("div", { class: "empty", text: "No entry has these words." }));
+    else if (!found.length) box.append(el("div", { class: "empty", text: "No results match your search" }));
     for (const it of found.slice(0, shown)) box.append(entryEl(it));
     if (found.length > shown) more.append(btn("Show more", () => { shown += PAGE; drawList(box, more); }, "", { id: "more" }));
     return found;
