@@ -141,6 +141,11 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .switch-state { font-weight: 700; min-width: 2rem; }
 .panel.plan .error:empty, .panel.plan .receipt:empty { display: none; }
 .panel.plan .journal-note { margin: 2px 0; overflow-wrap: anywhere; }
+/* the plan box takes the room the window has, so no empty band sits between the switch and the 911 / 988 line */
+.panel.plan > .journal-scroll { display: flex; flex-direction: column; }
+.panel.plan > .journal-scroll > * { flex: none; }
+.panel.plan #plan-text { flex: 1 0 96px; min-height: 96px; resize: none; }
+.panel.plan a[data-role="plan-source"] { color: var(--accent); text-underline-offset: 2px; }
 .panel.plan .receipt { line-height: 1.8; }
 
 /* own-ai-chat lane 2 (0.1.6): only the conversation scrolls; "Ask BasalMind instead" and the 911 / 988 line stay on screen */

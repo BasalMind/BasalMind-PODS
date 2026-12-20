@@ -900,7 +900,7 @@ async function writeOp(op, receipt_id) {
   return null;
 }
 const plans = makePlans({
-  el, btn, framed: FRAMED, render: () => render(), footer: () => footerEl(), tabs: () => tabsEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  el, btn, send, framed: FRAMED, render: () => render(), footer: () => footerEl(), tabs: () => tabsEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: (thing) => (S.data && S.data.lists ? S.data.lists[thing] || [] : []),
   write: writeOp, remove: (thing, item) => doRemove(thing, item),
 });
