@@ -1,0 +1,97 @@
+// The person's own plan for one thing (cutback-journal-1). One plan per thing, in their own pod. The same safety floor as the journal runs here, on
+// this device, when Save is tapped; it never blocks a save. Nothing typed here is sent to BasalMind or to any AI.
+import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, MARK_LABEL } from "./journal.js";
+import { SAFETY_DATA } from "./journal_rules.js";
+
+export const PROMPT = "Your plan, in your own words.";
+export const PLAN_MAX = 1000;
+export const PLAN_MARK_LABEL = MARK_LABEL.replace("this entry", "this plan");
+export const NOT_SAVED = "Couldn't save. Try again.";
+export const NOT_ANSWERING = "Your private space isn't answering right now.";
+// Shown with the alcohol plan, read before typing. The sentence is MedlinePlus's own, quoted.
+export const CAUTION = {
+  quote: "Alcohol withdrawal is a serious condition that may quickly become life-threatening.",
+  text: "MedlinePlus: alcohol withdrawal",
+  url: "https://medlineplus.gov/ency/article/000764.htm",
+};
+
+export function makePlans(d) {
+  const { el, btn } = d;
+  let built = null;
+  const safety = () => built || (built = buildSafety(SAFETY_DATA));
+  const drafts = {};      // unsaved words, in memory only: they come back after a lock
+  let flagged = null, error = "", saving = false, attempt = null;
+
+  function fillFlag(slot) {
+    slot.textContent = "";
+    if (flagged) slot.append(el("div", { class: "journal-help", role: "alert" }, ...safety().lines(flagged).map((t) => el("p", { text: t }))));
+    return slot;
+  }
+  const flagBox = () => fillFlag(el("div", { "data-role": "journal-flag" }));
+
+  function foot(thing) {
+    const h = safety().helplines[thing] || safety().helplines.something_else;
+    const line = h.name === h.contact ? h.contact : h.name + ": " + h.contact;
+    return el("p", { class: "journal-note", "data-role": "journal-helpline", text: ALWAYS + " " + safety().crisisLine + " " + line });
+  }
+
+  // A framed pod cannot open a new tab, so the address is shown as words there.
+  function caution() {
+    return el("div", { class: "journal-note", "data-role": "plan-caution" }, el("span", { text: CAUTION.quote + " " }),
+      d.framed ? el("span", { text: CAUTION.text + " (" + CAUTION.url + ")" })
+        : el("a", { href: CAUTION.url, target: "_blank", rel: "noopener noreferrer", text: CAUTION.text }));
+  }
+
+  async function save(thing, item) {
+    const draft = drafts[thing];
+    if (saving || !draft) return;
+    const text = draft.text.trim();
+    if (!text) {
+      if (item) return d.remove(thing, item).then(() => { delete drafts[thing]; flagged = null; d.render(); });      // an emptied plan is a removed plan
+      return;
+    }
+    flagged = both(safety().check(text), null);      // read at the tap, before anything is sent
+    const op = { op: item ? "set" : "add", list: thing, id: item ? item.id : draft.id, value: { text, ai_may_read: !!draft.mark } };
+    const key = JSON.stringify(op);
+    if (!attempt || attempt.key !== key) attempt = { key, receipt_id: crypto.randomUUID() };
+    saving = true;
+    error = "";
+    d.render();
+    const failed = await d.write(op, attempt.receipt_id);      // null = saved
+    saving = false;
+    if (failed === null) delete drafts[thing];
+    else error = failed === "network" ? NOT_ANSWERING : NOT_SAVED;
+    d.render();
+  }
+
+  function view(thing) {
+    const item = d.items(thing)[0] || null;
+    const draft = drafts[thing] || (drafts[thing] = { id: crypto.randomUUID(), text: item ? item.text : "", mark: !!(item && item.ai_may_read), stored: item ? item.text : "" });
+    if (item && draft.text === draft.stored && draft.stored !== item.text) Object.assign(draft, { text: item.text, stored: item.text, mark: !!item.ai_may_read });      // untouched: follow the pod
+    const count = el("p", { class: "journal-note journal-count" });
+    const box = el("textarea", { id: "plan-text", "data-field": "text", rows: 6, maxlength: PLAN_MAX, ...PRIVATE_INPUT, "aria-label": PROMPT });
+    box.value = draft.text;
+    const counted = () => { count.textContent = box.value.length + " of " + PLAN_MAX; };
+    counted();
+    box.addEventListener("input", () => { draft.text = box.value; counted(); });
+    box.addEventListener("compositionend", counted);
+    const mark = el("button", { type: "button", class: "pill", id: "ai_may_read", "aria-pressed": draft.mark ? "true" : "false", text: PLAN_MARK_LABEL,
+      onclick: () => { draft.mark = !draft.mark; mark.setAttribute("aria-pressed", draft.mark ? "true" : "false"); } });
+    const saveBtn = btn("Save", () => save(thing, item), "primary", { id: "save" });
+    saveBtn.disabled = saving;
+    return el("div", { class: "panel journal plan" },
+      d.framed ? null : d.tabs(),
+      el("div", { class: "journal-bar" }, saveBtn, item ? btn("Remove", () => d.remove(thing, item).then(() => { delete drafts[thing]; flagged = null; d.render(); }), "link", { id: "remove" }) : null, d.footer()),
+      d.receipt(), el("div", { class: "error", role: "alert", text: error }), flagBox(),
+      el("p", { class: "journal-note", text: PROMPT }), thing === "alcohol" ? caution() : null,
+      box, count, el("div", { class: "journal-markrow" }, mark),
+      el("p", { class: "journal-note", text: NOTE_NOT_STORED }),
+      foot(thing));
+  }
+
+  return {
+    view,
+    flagBox,
+    reset() { flagged = null; error = ""; },
+  };
+}

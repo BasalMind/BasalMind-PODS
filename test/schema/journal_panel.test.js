@@ -30,7 +30,7 @@ describe("journal screen", () => {
       }
     }
     const panel = read("panel/panel.js");
-    expect(panel).toContain('const QUIET_FACETS = ["journal"];');
+    expect(panel).toContain('const QUIET_FACETS = ["journal", "plans"];');
     expect(panel).toContain('if ((msg.type === "saved" || msg.type === "undone") && QUIET_FACETS.includes(msg.facet)) return;');
     expect(panel.match(/postMessage\(/g)).toHaveLength(1);
   });

@@ -25,17 +25,17 @@ describe("build", () => {
   it("manifest: placeholder memoir is flagged, signature null, spec_cid stable", () => {
     const m = JSON.parse(dist("manifest.json"));
     expect(m.signature).toBeNull();
-    expect(m.facets.map((f) => f.name)).toEqual(["health", "money", "memoir", "journal"]);
+    expect(m.facets.map((f) => f.name)).toEqual(["health", "money", "memoir", "journal", "plans"]);
     expect(m.facets.find((f) => f.name === "memoir")).toMatchObject({ status: "placeholder", deployable: false, version: 0 });
     expect(m.facets.find((f) => f.name === "money")).toMatchObject({ deployable: false });
     expect(m.facets.find((f) => f.name === "health")).toMatchObject({ deployable: true });
     expect(memoir.lists.chapters).toBeDefined();
     expect(m.spec_cid).toBe(cidOf(Buffer.from(canonicalJson(m.facets))));
     expect(m.spec_cid).toMatch(/^bafkrei[a-z2-7]+$/);
-    // Re-pinned in 0.1.5 (journal ai_may_read, default no); in 0.1.4 (journal text 3000 -> 5000); before that in pod-kernel-2 (category + generated home).
-    expect(m.spec_cid).toBe("bafkreibvyucbcqzr7wnnnp5z6dybtmc5nfyf6cqbpsupo2fdi43ajsl3vm");
+    // Re-pinned in 0.1.5 (journal ai_may_read, default no; the plans facet); in 0.1.4 (journal text 3000 -> 5000); before that in pod-kernel-2 (category + generated home).
+    expect(m.spec_cid).toBe("bafkreifodcpxe4esjzb3ifhnlv2pher3amteekoldgymx7b6evschzn42y");
     expect(m.facets.map((f) => [f.name, f.category, f.home])).toEqual([
-      ["health", "hipaa_adjacent", "customer_pod"], ["money", "money_self_reported", "postgres"], ["memoir", "memoir_private", "customer_pod"], ["journal", "hipaa_adjacent", "customer_pod"],
+      ["health", "hipaa_adjacent", "customer_pod"], ["money", "money_self_reported", "postgres"], ["memoir", "memoir_private", "customer_pod"], ["journal", "hipaa_adjacent", "customer_pod"], ["plans", "hipaa_adjacent", "customer_pod"],
     ]);
   });
   it("cidOf is a real CIDv1 raw sha2-256 (known vector: empty bytes)", () => {

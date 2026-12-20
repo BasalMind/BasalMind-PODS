@@ -6,13 +6,14 @@ import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
 import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
+import { makePlans } from "/assets/plans.js";
 
 const FRAMED = window.parent !== window;
 const TIMEOUT_MS = 3000;
 const ERASE_TIMEOUT_MS = 15000;
 const HEIGHTS = { locked: 320, list: 560, form: 720 };
 // cutback-journal-1: facets whose saves BasalMind's page is never told about (when and how often someone writes is theirs alone).
-const QUIET_FACETS = ["journal"];
+const QUIET_FACETS = ["journal", "plans"];
 const NAME_RE = /^[a-z][a-z0-9_]{1,31}$/;
 const FIELD_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const EVENT_TEXT = {
@@ -102,6 +103,7 @@ function onShow(m) {
   const changed = m.facet !== S.facet;
   S.facet = m.facet;
   journal.reset();
+  plans.reset();
   smartReset();
   const lists = Object.keys(FACETS[m.facet].lists);
   S.list = m.list && lists.includes(m.list) ? m.list : lists[0];
@@ -159,6 +161,7 @@ async function api(path, { method = "POST", body, auth = false, timeout = TIMEOU
 function dropToken() {
   const was = token !== null;
   journal.reset();
+  plans.reset();
   smartReset();
   token = null;
   S.data = null;
@@ -232,7 +235,7 @@ function setView(v) {
 }
 function render() {
   app.textContent = "";
-  const list = S.facet === "journal" ? () => journal.view() : viewList;
+  const list = S.facet === "journal" ? () => journal.view() : S.facet === "plans" ? () => plans.view(S.list) : viewList;
   const fn = { locked: viewLocked, summary: viewSummary, list, form: viewForm, devices: viewDevices, down: viewDown }[S.view];
   app.append(fn());
   sendHeight(viewHeight());
@@ -244,7 +247,7 @@ function viewLocked() {
     { class: "panel centered" },
     el("h1", { text: "Unlock your " + facetTitle().toLowerCase() }),
     S.form ? el("p", { class: "journal-note", text: "Your unsaved entry is safe. Unlock to keep writing." }) : null,
-    S.facet === "journal" ? journal.flagBox() : null,
+    S.facet === "journal" ? journal.flagBox() : S.facet === "plans" ? plans.flagBox() : null,
     S.msg ? el("p", { class: "error", role: "alert", text: S.msg }) : null,
     btn("Unlock", doUnlock, "primary", { id: "unlock" })
   );
@@ -255,7 +258,7 @@ function viewDown() {
     "div",
     { class: "panel centered" },
     el("p", { role: "alert", text: "Your private space isn't answering right now." }),
-    S.facet === "journal" ? journal.flagBox() : null,
+    S.facet === "journal" ? journal.flagBox() : S.facet === "plans" ? plans.flagBox() : null,
     btn("Try again", () => {
       const r = S.retry;
       S.retry = null;
@@ -273,6 +276,7 @@ function viewSummary() {
   const s = S.summary || {};
   const box = el("div", { class: "panel centered" }, el("h1", { text: "Welcome back" }));
   if (S.facet === "journal") box.append(journal.flagBox());
+  if (S.facet === "plans") box.append(plans.flagBox());
   if (s.last_opened_at) box.append(el("p", { class: "muted", text: "Last opened " + fmtTime(s.last_opened_at) + "." }));
   if (s.failed_unlocks > 0) box.append(el("p", { text: s.failed_unlocks + " failed unlock " + (s.failed_unlocks === 1 ? "try" : "tries") + " since then." }));
   for (const ev of s.events || []) {
@@ -882,6 +886,26 @@ const journal = makeJournal({
   el, btn, render: () => render(), footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: () => (S.data && S.data.lists ? S.data.lists.entries || [] : []),
   add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll,
+});
+
+// ---------- plans (cutback-journal-1) ----------
+// One write; null when saved, else why not. The receipt, Undo and Delete now are the journal's.
+async function writeOp(op, receipt_id) {
+  let out;
+  try {
+    out = await api("/panel/api/facet/plans/ops", { auth: true, body: { receipt_id, ops: [op] } });
+  } catch (e) {
+    return e instanceof NetError ? "network" : "refused";
+  }
+  setReceipt({ kind: op.op, receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
+  send({ type: "saved", facet: "plans", op_id: out.op_ids[0] });
+  await refreshQuiet();
+  return null;
+}
+const plans = makePlans({
+  el, btn, framed: FRAMED, render: () => render(), footer: () => footerEl(), tabs: () => tabsEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  items: (thing) => (S.data && S.data.lists ? S.data.lists[thing] || [] : []),
+  write: writeOp, remove: (thing, item) => doRemove(thing, item),
 });
 
 // ---------- start ----------

@@ -28,6 +28,7 @@ import { facet as health } from "../schema/facets/health.js";
 import { facet as money } from "../schema/facets/money.js";
 import { facet as memoir } from "../schema/facets/memoir.js";
 import { facet as journal } from "../schema/facets/journal.js";
+import { facet as plans } from "../schema/facets/plans.js";
 import { ensureSmart, dropVectors, smartState, setSmart, smartSearch, fillVectors } from "./journal_smart.js";
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
@@ -35,7 +36,7 @@ export const MAX_OPS_PER_RECEIPT = 20;
 const ALARM_RETRY_MS = 60 * 60 * 1000;
 export const PURGE_SLACK_MS = 1000;      // purge() keeps a copy exactly as old as the window, so the alarm fires just after it
 
-const DEFS = { health, money, memoir, journal };
+const DEFS = { health, money, memoir, journal, plans };
 // Facets a person can empty in one step (with a fresh passkey tap, src/index.js).
 export const ERASABLE_FACETS = ["journal"];
 const OP_SCHEMAS = Object.fromEntries(
@@ -113,6 +114,9 @@ export class FacetStore extends DurableObject {
     this.sql(`CREATE TABLE IF NOT EXISTS facet_self (name TEXT PRIMARY KEY) STRICT;`);      // alarm() has no arguments: it reads its own facet here
     this.sql(`INSERT OR IGNORE INTO facet_self (name) VALUES (?);`, facet);
     if (facet === "journal") ensureSmart((q, ...b) => this.sql(q, ...b));      // the mark column (pods older than it) and the one view the AI reads
+    if (facet === "plans") {      // the same one read point for any model: only the plans the person marked
+      this.sql(`CREATE VIEW IF NOT EXISTS ai_readable_passages AS ${this.listNames(def).map((t) => `SELECT id AS entry_id, text, '${t}' AS thing FROM plans_${t} WHERE ai_may_read = 1`).join(" UNION ALL ")};`);
+    }
     this.facetName = facet;
     return def;
   }
@@ -286,6 +290,7 @@ export class FacetStore extends DurableObject {
         const prior = this.readItem(facet, op.list, op.id);
         if (op.op === "add" && prior) throw new FacetError(409, "item_exists");
         if (op.op !== "add" && !prior) throw new FacetError(404, "no_such_item");
+        if (op.op === "add" && facet === "plans" && this.rows(`SELECT 1 FROM ${this.table(facet, op.list)};`).length) throw new FacetError(409, "item_exists");      // one plan per thing
         if (op.op === "remove") this.sql(`DELETE FROM ${this.table(facet, op.list)} WHERE id = ?;`, op.id);
         else this.writeItem(facet, def, op.list, op.id, op.value, at);
         this.sql(
@@ -347,6 +352,7 @@ export class FacetStore extends DurableObject {
     this.ctx.storage.transactionSync(() => {
       originals.forEach((o, i) => {
         const prior = o.prior_json ? JSON.parse(o.prior_json) : null;
+        if (o.op === "remove" && facet === "plans" && this.rows(`SELECT 1 FROM ${this.table(facet, o.list)} WHERE id <> ?;`, o.item_id).length) throw new FacetError(409, "not_latest");      // a newer plan stands there
         if (o.op === "add") this.sql(`DELETE FROM ${this.table(facet, o.list)} WHERE id = ?;`, o.item_id);
         else this.writeItem(facet, def, o.list, o.item_id, prior, at);
         this.sql(
