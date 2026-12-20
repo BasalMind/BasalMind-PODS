@@ -125,3 +125,5 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 /* the 911 / 988 line stays pinned at the bottom at any height, the safety box on screen or not; what is scrolled into view stops short of it */
 .panel.journal > [data-role="journal-helpline"], .panel.journal-form > [data-role="journal-helpline"] { position: sticky; bottom: -12px; margin: auto 0 -12px; padding: 6px 0 12px; background: var(--bg); border-top: 1px solid var(--line); }
 .panel.journal, .panel.journal-form { scroll-padding: 64px 0 96px; }
+/* a narrow phone's frame is about 310 px: the bar stays one row */
+@media (max-width: 340px) { .journal-bar { gap: 4px; } .journal-bar > button.primary { padding-inline: 0.55rem; } .journal-bar .icon-btn { width: 32px; } .journal-bar button.link { padding-inline: 0.15rem; } }
