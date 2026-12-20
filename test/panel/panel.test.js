@@ -34,7 +34,12 @@ describe("pages and headers (served without a DO)", () => {
     expect(html).not.toMatch(/<script>|<script(?![^>]*\bsrc=)|\sstyle=|\son[a-z]+=/i);
     expect(html).not.toMatch(/https?:\/\//);
   });
-  it.each(["/open/health", "/setup", "/setup/add"])("%s is top-level only (frame-ancestors 'none' + DENY)", async (p) => {
+  it("/panel/journal carries the same framing and script policy as /panel/health", async () => {
+    const [j, h] = await Promise.all([SELF.fetch(`${O}/panel/journal`), SELF.fetch(`${O}/panel/health`)]);
+    expect(j.status).toBe(200);
+    expect(j.headers.get("content-security-policy")).toBe(h.headers.get("content-security-policy"));
+  });
+  it.each(["/open/health", "/open/journal", "/setup", "/setup/add"])("%s is top-level only (frame-ancestors 'none' + DENY)", async (p) => {
     const r = await SELF.fetch(`${O}${p}`);
     expect(r.status).toBe(200);
     expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
@@ -48,7 +53,7 @@ describe("pages and headers (served without a DO)", () => {
   it("assets come from the release; config pins the app origin; nothing external", async () => {
     const cfg = await (await SELF.fetch(`${O}/assets/config.js`)).text();
     expect(cfg).toContain('APP_ORIGIN = "https://app.basalmind.com"');
-    for (const a of ["panel.js", "panel.css", "setup.js", "facets.js", "labels.js", "did_genesis.js", "b64u.js"]) {
+    for (const a of ["panel.js", "panel.css", "setup.js", "facets.js", "labels.js", "did_genesis.js", "b64u.js", "journal.js", "journal_safety.js", "journal_rules.js"]) {
       const r = await SELF.fetch(`${O}/assets/${a}`);
       expect(r.status, a).toBe(200);
       const body = await r.text();

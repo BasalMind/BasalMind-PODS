@@ -23,20 +23,38 @@ export function exportText(items) {
   return searchEntries(items, "").map((it) => it.day + " - " + String(it.thing).replace(/_/g, " ") + "\n" + it.text + "\n").join("\n");
 }
 
+// The rules are compiled when the journal is first used, never when the page loads: a browser that cannot compile them (lookbehind needs
+// Safari 16.4) must not break the rest of the panel. Fail closed: any typed text then shows the help lines.
+export function buildSafety(data) {
+  let made;
+  try {
+    made = makeSafety(data);
+  } catch (e) {
+    made = {
+      check: (t) => (String(t || "").trim() ? "self_harm_emergency" : null),
+      lines: (kind) => (kind ? [data.emergencyLine, data.crisisText, data.crisisLine] : []),
+      helplines: data.helplines, crisisLine: data.crisisLine,
+    };
+  }
+  // journal text has line breaks; the rule's patterns expect single spaces
+  return { ...made, check: (t) => made.check(String(t || "").replace(/\s+/g, " ")) };
+}
+
 export function makeJournal(d) {
   const { el, btn } = d;
-  const safety = makeSafety(SAFETY_DATA);
+  let built = null;
+  const safety = () => built || (built = buildSafety(SAFETY_DATA));
   let query = "", shown = PAGE, flagged = null, asking = false, error = "";
 
-  const helpBox = (kind) => kind ? el("div", { class: "journal-help", role: "alert" }, ...safety.lines(kind).map((t) => el("p", { text: t }))) : null;
+  const helpBox = (kind) => kind ? el("div", { class: "journal-help", role: "alert" }, ...safety().lines(kind).map((t) => el("p", { text: t }))) : null;
 
   function helpline(things) {
-    const seen = new Map(things.map((t) => [safety.helplines[t] ? safety.helplines[t].contact : "", safety.helplines[t]]));
+    const seen = new Map(things.map((t) => [safety().helplines[t] ? safety().helplines[t].contact : "", safety().helplines[t]]));
     const lines = [...seen.values()].filter(Boolean);
-    if (!lines.length) lines.push(safety.helplines.something_else);
+    if (!lines.length) lines.push(safety().helplines.something_else);
     return lines.map((h) => (h.name === h.contact ? h.contact : h.name + ": " + h.contact)).join(". ");
   }
-  const footLine = (things) => el("p", { class: "journal-note", "data-role": "journal-helpline", text: ALWAYS + " " + safety.crisisLine + " " + helpline(things) });
+  const footLine = (things) => el("p", { class: "journal-note", "data-role": "journal-helpline", text: ALWAYS + " " + safety().crisisLine + " " + helpline(things) });
 
   function entryEl(it) {
     const about = String(it.thing).replace(/_/g, " ");
@@ -88,7 +106,7 @@ export function makeJournal(d) {
     search.addEventListener("input", () => {
       query = search.value;
       shown = PAGE;
-      flagged = safety.check(query);
+      flagged = safety().check(query);
       helpSlot.textContent = "";
       const box = helpBox(flagged);
       if (box) helpSlot.append(box);
@@ -114,7 +132,7 @@ export function makeJournal(d) {
   return {
     view,
     // Never blocks a save: the lines are shown with the list after it.
-    saved(value) { flagged = safety.check(value.text); },
+    saved(value) { flagged = safety().check(value.text); },
     formHelp(form) { return el("div", null, helpBox(flagged), footLine(form.values.thing ? [form.values.thing] : [])); },
     reset() { query = ""; shown = PAGE; flagged = null; asking = false; error = ""; },
     today() { const n = new Date(); return n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0"); },

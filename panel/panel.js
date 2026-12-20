@@ -209,6 +209,8 @@ const app = document.getElementById("app");
 const receiptEl = el("div", { class: "receipt", role: "status", "aria-live": "polite" });
 
 function viewHeight() {
+  // one height for the journal: a height that followed the view would tell the host when someone starts writing
+  if (QUIET_FACETS.includes(S.facet)) return HEIGHTS.form;
   if (S.view === "form") return HEIGHTS.form;
   if (S.view === "list" || S.view === "devices") return HEIGHTS.list;
   return HEIGHTS.locked;
