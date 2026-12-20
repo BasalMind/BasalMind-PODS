@@ -1,5 +1,5 @@
 // cutback-journal-1: the journal through the real Worker: write, read, delete all (fresh passkey tap, nothing left behind), and no other facet can be emptied.
-import { env, runInDurableObject } from "cloudflare:test";
+import { env, runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
 import { call, setupPod, unlock, assertion, uuid, resetPod } from "./helpers.js";
 
@@ -51,5 +51,66 @@ describe("journal", () => {
     for (const path of ["/panel/api/facet/health/erase/begin", "/panel/api/facet/health/erase"]) {
       expect((await call(path, { token, body: {} })).status, path).toBe(404);
     }
+  });
+});
+
+// Independent review of PR #24 (2026-12-20): the copy kept for Undo never outlives its window, even if nobody opens the pod again; "delete now" drops it at once.
+const copies = () => runInDurableObject(store(), async (inst, state) => JSON.stringify([
+  [...state.storage.sql.exec(`SELECT value_json FROM journal_ops WHERE value_json IS NOT NULL;`)],
+  [...state.storage.sql.exec(`SELECT prior_json FROM facet_op_prior WHERE prior_json IS NOT NULL;`)],
+]));
+const alarmAt = () => runInDurableObject(store(), async (inst, state) => state.storage.getAlarm());
+
+describe("journal: the undo copy", () => {
+  it("an alarm set at the first write purges it on time, then waits for the next oldest", async () => {
+    const { token } = await ready();
+    const id = uuid();
+    await write(token, entry("words that must go", id));
+    const first = await alarmAt();
+    expect(first).toBeGreaterThan(Date.now() + 23 * 3600 * 1000);
+    await write(token, { op: "remove", list: "entries", id });
+    expect(await alarmAt()).toBe(first);      // a later write never pushes the earlier copy's purge back
+    expect(await copies()).toContain("words that must go");
+    await runInDurableObject(store(), async (inst, state) => {
+      const then = Date.now() - 25 * 3600 * 1000;
+      state.storage.sql.exec(`UPDATE journal_ops SET at = ?;`, new Date(then).toISOString());
+      state.storage.sql.exec(`UPDATE facet_op_prior SET at = ?;`, then);
+      state.storage.sql.exec(`UPDATE facet_receipts SET at = ?;`, then);
+    });
+    expect(await runDurableObjectAlarm(store())).toBe(true);
+    expect(await copies()).toBe("[[],[]]");
+    expect(await alarmAt()).toBeNull();
+  });
+
+  it("delete now drops every copy of that entry's words and ends its undo", async () => {
+    const { token } = await ready();
+    const id = uuid();
+    await write(token, entry("words that must go", id));
+    await write(token, entry("words that stay"));
+    const removed = await write(token, { op: "remove", list: "entries", id });
+    const body = { receipt_id: removed.json.receipt_id };
+    expect((await call("/panel/api/facet/journal/forget", { body })).status).toBe(401);
+    expect((await call("/panel/api/facet/journal/forget", { token, body })).status).toBe(200);
+    expect(await copies()).not.toContain("words that must go");
+    expect(await copies()).toContain("words that stay");
+    expect((await call("/panel/api/facet/journal/undo", { token, body })).status).toBe(410);
+    expect((await call("/panel/api/facet/journal/forget", { token, body: { receipt_id: uuid() } })).status).toBe(404);
+  });
+
+  it("delete all is written in the pod's own log, with no content, and leaves no alarm", async () => {
+    const { auth, token } = await ready();
+    await write(token, entry("first words"));
+    const a = await assertion(auth, "/panel/api/facet/journal/erase/begin", {}, token);
+    expect((await call("/panel/api/facet/journal/erase", { token, body: { assertion: a } })).status).toBe(200);
+    expect(await alarmAt()).toBeNull();
+    const rows = await runInDurableObject(env.POD_ROOT.get(env.POD_ROOT.idFromName("pod-root")), async (inst, state) => [...state.storage.sql.exec(`SELECT kind, detail FROM access_log WHERE kind = 'facet_erased';`)]);
+    expect(rows).toEqual([{ kind: "facet_erased", detail: "{}" }]);
+  });
+
+  it("a day that is not YYYY-MM-DD is refused", async () => {
+    const { token } = await ready();
+    const bad = entry("x");
+    bad.value.day = "yesterday";
+    expect((await write(token, bad)).status).toBe(400);
   });
 });

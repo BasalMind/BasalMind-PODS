@@ -5,7 +5,7 @@ export function makeSafety(data) {
   const R = data.rules;
   const rx = (src, flags) => new RegExp(src, flags);
   const zeroWidth = rx(R.zeroWidth, "g"), leetSymbol = rx(R.leetSymbol, "g"), spaced = rx(R.spacedLetters, "g"), wordSplit = rx(R.wordSplit, "g");
-  const keywords = rx(R.keywords, "i"), euphemism = rx(R.euphemism, "i"), weak = rx(R.weak, "i");
+  const keywords = rx(R.keywords, "i"), euphemism = rx(R.euphemism, "i");
   const emergencyAll = rx(R.emergency, "gi"), allergyOnly = rx("^(?:" + R.allergyOnly + ")$", "i"), past = rx(R.past, "i");
   const family = rx("^(?:" + R.allergyFamily + ")$", "i"), bound = rx(R.bound, "gi"), acute = rx(R.acute, "i");
   const shape = rx("^(?:" + R.shape + ")$", "i"), bare = rx("^(?:" + R.bare + ")$", "i");
@@ -30,7 +30,7 @@ export function makeSafety(data) {
   function selfHarm(text) {
     try {
       if (either(keywords, text)) return true;
-      // core: a euphemism counts unless the only one present is an idiom-prone ("weak") one
+      // core excepts its idiom-prone euphemisms here; the pod counts every one: stricter, never weaker
       return either(euphemism, quotes(text));
     } catch (e) {
       return true; // fail closed: the crisis line is never the wrong answer here
@@ -59,8 +59,14 @@ export function makeSafety(data) {
     return !allergyStatement(t, found);
   }
 
-  function check(text) {
-    if (typeof text !== "string" || !text.trim()) return null;
+  // Where JavaScript reads differently from core: Python's case-blind match takes the Turkish dotted and dotless i for "i", and Python counts
+  // U+001C-001F and U+0085 as white space.
+  const asCore = (s) => s.replace(/[\u0130\u0131]/g, "i").replace(/(?<=i)\u0307/gi, "").replace(/[\u001c-\u001f\u0085]/g, " ");
+
+  function check(input) {
+    if (typeof input !== "string" || !input.trim()) return null;
+    const text = asCore(input);
+    if (!text.trim()) return null;
     const harm = selfHarm(text);
     let urgent = false;
     try {

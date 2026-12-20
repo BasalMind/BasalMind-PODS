@@ -88,6 +88,10 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .journal-search { width: 100%; }
 /* the whole journal screen is one scroll area; the 911 / 988 line stays pinned at the bottom at any height */
 .panel.journal { overflow-y: auto; gap: 8px; }
+/* the write form too: the help lines push down, they never squeeze the text box or the error out of sight */
+.panel.journal-form { overflow-y: auto; }
+.panel.journal-form > * { flex: none; }
+.panel.journal-form > .form { overflow: visible; }
 .panel.journal > * { flex: none; }
 .panel.journal .list-area { overflow: visible; }
 .panel.journal > [data-role="journal-helpline"] { position: sticky; bottom: -12px; margin: auto 0 -12px; padding: 6px 0 12px; background: var(--bg); border-top: 1px solid var(--line); }

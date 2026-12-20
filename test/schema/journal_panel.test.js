@@ -1,7 +1,7 @@
 // cutback-journal-1: what the journal screen does with entries, and that it tells BasalMind's page nothing.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { searchEntries, exportText } from "../../panel/journal.js";
+import { searchEntries, exportText, exportJson, both, PRIVATE_INPUT } from "../../panel/journal.js";
 import { PROMPTS, promptText } from "../../panel/journal_prompts.js";
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
@@ -51,5 +51,29 @@ describe("guided journaling", () => {
     expect(searchEntries(e, "urge porch tobacco")).toHaveLength(1);
     expect(exportText(e)).toContain(promptText("to1"));
     expect(promptText("nope")).toBe("");
+  });
+});
+
+describe("after the independent review", () => {
+  it("the full download keeps id, time, question id and words as stored", () => {
+    const e = [{ id: "x1", thing: "tobacco", day: "2026-12-04", updated_at: "2026-12-04T10:00:00.000Z", prompt: "to1", text: "on the porch" }];
+    expect(JSON.parse(exportJson(e))).toEqual({ entries: e });
+  });
+  it("a save's lines and a search's lines never hide each other", () => {
+    expect(both("self_harm", "emergency")).toBe("self_harm_emergency");
+    expect(both("emergency", null)).toBe("emergency");
+    expect(both(null, "self_harm")).toBe("self_harm");
+    expect(both(null, null)).toBeNull();
+  });
+  it("no spelling service is offered the words, on any journal field", () => {
+    expect(PRIVATE_INPUT).toMatchObject({ spellcheck: "false", autocorrect: "off", autocapitalize: "off", "data-gramm": "false" });
+    expect(read("panel/panel.js")).toContain('const quiet = S.facet === "journal" ? PRIVATE_INPUT : { autocomplete: "off" };');
+    expect(read("panel/journal.js")).toContain("maxlength: SEARCH_MAX, ...PRIVATE_INPUT");
+  });
+  it("the save is read before it is sent, and an unsaved entry survives a lost session", () => {
+    const p = read("panel/panel.js");
+    expect(p.indexOf("journal.submitted(")).toBeLessThan(p.indexOf('"/panel/api/facet/" + S.facet + "/ops"'));
+    expect(p).toContain("if (!QUIET_FACETS.includes(S.facet)) S.form = null;");
+    expect(p).toContain('setView(S.form ? "form" : "list");');
   });
 });

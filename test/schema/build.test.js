@@ -33,7 +33,7 @@ describe("build", () => {
     expect(m.spec_cid).toBe(cidOf(Buffer.from(canonicalJson(m.facets))));
     expect(m.spec_cid).toMatch(/^bafkrei[a-z2-7]+$/);
     // Re-pinned in pod-kernel-2: the manifest now carries each facet's category + generated home.
-    expect(m.spec_cid).toBe("bafkreiejnaiw54vx4s7sjblt2gumhr7popqrrlm6ekmvzirxbv4yemvmbi");
+    expect(m.spec_cid).toBe("bafkreidr6fba4qudd2e4v5kwnn4fuk7qwdcjmumibczz7wmbz7gv3twhhm");
     expect(m.facets.map((f) => [f.name, f.category, f.home])).toEqual([
       ["health", "hipaa_adjacent", "customer_pod"], ["money", "money_self_reported", "postgres"], ["memoir", "memoir_private", "customer_pod"], ["journal", "hipaa_adjacent", "customer_pod"],
     ]);

@@ -4,11 +4,12 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
-import { makeJournal } from "/assets/journal.js";
+import { makeJournal, PRIVATE_INPUT } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 
 const FRAMED = window.parent !== window;
 const TIMEOUT_MS = 3000;
+const ERASE_TIMEOUT_MS = 15000;
 const HEIGHTS = { locked: 320, list: 560, form: 720 };
 // cutback-journal-1: facets whose saves BasalMind's page is never told about (when and how often someone writes is theirs alone).
 const QUIET_FACETS = ["journal"];
@@ -53,6 +54,7 @@ function facetFromPath() {
 function send(msg) {
   if (!FRAMED) return;
   if ((msg.type === "saved" || msg.type === "undone") && QUIET_FACETS.includes(msg.facet)) return;
+  if (msg.type === "add_device" && QUIET_FACETS.includes(S.facet)) return;
   window.parent.postMessage(msg, APP_ORIGIN);
 }
 function sendHeight(px) {
@@ -91,6 +93,7 @@ window.addEventListener("message", (event) => {
 
 function onShow(m) {
   if (!FACETS[m.facet]) return;
+  if (QUIET_FACETS.includes(m.facet) && m.facet === S.facet && S.form) return;      // an unsaved entry is never dropped by the host asking again
   const changed = m.facet !== S.facet;
   S.facet = m.facet;
   journal.reset();
@@ -114,9 +117,9 @@ class ApiError extends Error {
 }
 class NetError extends Error {}
 
-async function api(path, { method = "POST", body, auth = false } = {}) {
+async function api(path, { method = "POST", body, auth = false, timeout = TIMEOUT_MS } = {}) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), timeout);
   const headers = {};
   if (method !== "GET") headers["content-type"] = "application/json";
   if (auth && token) headers.authorization = "Bearer " + token;
@@ -152,7 +155,8 @@ function dropToken() {
   journal.reset();
   token = null;
   S.data = null;
-  S.form = null;
+  if (!QUIET_FACETS.includes(S.facet)) S.form = null;      // an unsaved journal entry stays in memory and comes back after unlock
+  if (S.form) S.form.saving = false;
   S.receipt = null;
   S.passkeys = null;
   S.summary = null;
@@ -232,6 +236,8 @@ function viewLocked() {
     "div",
     { class: "panel centered" },
     el("h1", { text: "Unlock your " + facetTitle().toLowerCase() }),
+    S.form ? el("p", { class: "journal-note", text: "Your unsaved entry is still here. Unlock to go back to it." }) : null,
+    S.facet === "journal" ? journal.flagBox() : null,
     S.msg ? el("p", { class: "error", role: "alert", text: S.msg }) : null,
     btn("Unlock", doUnlock, "primary", { id: "unlock" })
   );
@@ -242,6 +248,7 @@ function viewDown() {
     "div",
     { class: "panel centered" },
     el("p", { role: "alert", text: "Your private space isn't answering right now." }),
+    S.facet === "journal" ? journal.flagBox() : null,
     btn("Try again", () => {
       const r = S.retry;
       S.retry = null;
@@ -258,6 +265,7 @@ function fmtTime(at) {
 function viewSummary() {
   const s = S.summary || {};
   const box = el("div", { class: "panel centered" }, el("h1", { text: "Welcome back" }));
+  if (S.facet === "journal") box.append(journal.flagBox());
   if (s.last_opened_at) box.append(el("p", { class: "muted", text: "Last opened " + fmtTime(s.last_opened_at) + "." }));
   if (s.failed_unlocks > 0) box.append(el("p", { text: s.failed_unlocks + " failed unlock " + (s.failed_unlocks === 1 ? "try" : "tries") + " since then." }));
   for (const ev of s.events || []) {
@@ -330,13 +338,16 @@ function footerEl() {
     { class: "footer" },
     btn("Lock", doLock, "link"),
     btn("Devices", doDevices, "link"),
-    btn("Add a device", doAddDevice, "link")
+    FRAMED && QUIET_FACETS.includes(S.facet) ? null : btn("Add a device", doAddDevice, "link")
   );
 }
 
 // ---------- receipts ----------
+const HOURS = Math.round(UNDO_WINDOW_MS / 3600000);
 function receiptText(r) {
   if (r.undone) return "Undone.";
+  if (r.kind === "remove" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Deleted for good." : "Deleted. It can be brought back for " + HOURS + " hours.";
+  if (r.kind === "set" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Saved. The earlier wording is deleted." : "Saved. The earlier wording is kept for " + HOURS + " hours.";
   return "Saved to your " + noun() + ".";
 }
 function renderReceipt() {
@@ -349,7 +360,9 @@ function renderReceipt() {
     return;
   }
   receiptEl.append(document.createTextNode(receiptText(r) + " "));
-  if (!r.undone && !r.expired) receiptEl.append(btn("Undo", doUndo, "link", { id: "undo" }));
+  if (r.undone || r.expired || r.forgotten) return;
+  receiptEl.append(btn("Undo", doUndo, "link", { id: "undo" }));
+  if (QUIET_FACETS.includes(S.facet) && r.kind !== "add") receiptEl.append(btn(r.kind === "remove" ? "Delete now" : "Delete the old wording now", doForget, "link", { id: "forget" }));
 }
 function setReceipt(r) {
   clearTimeout(undoTimer);
@@ -462,7 +475,7 @@ async function loadFacet() {
   S.data = r;
   const lists = currentLists();
   if (!S.list || !lists.includes(S.list)) S.list = lists[0];
-  setView("list");
+  setView(S.form ? "form" : "list");
 }
 
 // ---------- add / edit form ----------
@@ -481,7 +494,7 @@ function openForm(list, mode, item) {
 function viewForm() {
   const F = S.form;
   const l = F.list;
-  const wrap = el("div", { class: "panel" });
+  const wrap = el("div", { class: S.facet === "journal" ? "panel journal-form" : "panel" });
   wrap.append(el("h2", { text: (F.mode === "add" ? listLabels(l).add_label || "Add" : "Edit") + " - " + listTitle(l) }));
   const form = el("form", { class: "form", novalidate: true });
   form.addEventListener("submit", (ev) => {
@@ -522,8 +535,9 @@ function viewForm() {
       form.append(group);
     } else {
       const long = f.max > 500;
-      const inp = long ? el("textarea", { id, "data-field": f.name, maxlength: f.max, rows: 8, autocomplete: "off" })
-        : el("input", { type: "text", id, "data-field": f.name, maxlength: f.max, autocomplete: "off" });
+      const quiet = S.facet === "journal" ? PRIVATE_INPUT : { autocomplete: "off" };
+      const inp = long ? el("textarea", { id, "data-field": f.name, maxlength: f.max, rows: 8, ...quiet })
+        : el("input", { type: "text", id, "data-field": f.name, maxlength: f.max, ...quiet });
       inp.value = F.values[f.name] || "";
       inp.addEventListener("input", () => {
         F.values[f.name] = inp.value;
@@ -547,6 +561,7 @@ function viewForm() {
   if (S.facet === "journal") wrap.append(journal.formHelp(F));
   renderReceipt();
   queueMicrotask(() => {
+    if (F.error) return err.scrollIntoView({ block: "center" });
     const first = form.querySelector("textarea, input[type=text]");
     if (first && !first.value) first.focus();
   });
@@ -557,6 +572,7 @@ async function doSave() {
   const F = S.form;
   if (!F || F.saving) return;
   const l = F.list;
+  if (S.facet === "journal") journal.submitted(F.values.text || "");
   const value = {};
   for (const f of specFields(l)) {
     const v = (F.values[f.name] || "").trim();
@@ -571,6 +587,12 @@ async function doSave() {
       continue;
     }
     value[f.name] = v;
+  }
+  if (S.facet === "journal" && !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) {
+    F.error = "Use the date as YYYY-MM-DD.";
+    document.querySelector(".error[role=alert]").textContent = F.error;
+    document.querySelector('[data-field="day"]').focus();
+    return;
   }
   const op = F.mode === "add" ? { op: "add", list: l, id: F.itemId, value } : { op: "set", list: l, id: F.itemId, value };
   const body = { receipt_id: "", ops: [op] };
@@ -590,9 +612,8 @@ async function doSave() {
     F.error = e instanceof NetError ? "Your private space isn't answering right now." : "Couldn't save. Try again.";
     return render();
   }
-  if (S.facet === "journal") journal.saved(value);
   S.form = null;
-  const r = { receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false };
+  const r = { kind: F.mode === "add" ? "add" : "set", receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false };
   setReceipt(r);
   send({ type: "saved", facet: S.facet, op_id: out.op_ids[0] });
   await refreshQuiet();
@@ -606,7 +627,7 @@ async function refreshQuiet() {
     if (e instanceof NetError) {
       S.retry = loadFacet;
       setView("down");
-    }
+    } else if (token) setView("list");
   }
 }
 
@@ -620,7 +641,7 @@ async function doRemove(list, item) {
     setReceipt({ error: e instanceof NetError ? "Your private space isn't answering right now." : "Couldn't remove. Try again." });
     return;
   }
-  setReceipt({ receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
+  setReceipt({ kind: "remove", receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
   send({ type: "saved", facet: S.facet, op_id: out.op_ids[0] });
   await refreshQuiet();
 }
@@ -646,6 +667,19 @@ async function doUndo() {
   setReceipt(r);
   send({ type: "undone", facet: S.facet, op_id: opId });
   await refreshQuiet();
+}
+
+async function doForget() {
+  const r = S.receipt;
+  if (!r || r.undone || r.forgotten || !r.receipt_id) return;
+  try {
+    await api("/panel/api/facet/" + S.facet + "/forget", { auth: true, body: { receipt_id: r.receipt_id } });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return;
+    setReceipt(Object.assign({}, r, { error: "Couldn't delete that copy now. Try again." }));
+    return;
+  }
+  setReceipt(Object.assign({}, r, { forgotten: true, error: "" }));
 }
 
 // ---------- devices ----------
@@ -720,7 +754,20 @@ async function eraseAll() {
   const base = "/panel/api/facet/" + S.facet + "/erase";
   const begin = await api(base + "/begin", { auth: true, body: {} });
   const a = await assertion(begin);
-  await api(base, { auth: true, body: { assertion: a } });
+  try {
+    await api(base, { auth: true, body: { assertion: a }, timeout: ERASE_TIMEOUT_MS });
+  } catch (e) {
+    if (e instanceof ApiError && e.status < 500) throw e;      // refused: nothing was deleted
+    // no clear answer: look before saying anything
+    let left;
+    try {
+      left = (await api("/panel/api/facet/" + S.facet, { method: "GET", auth: true })).lists.entries;
+    } catch (again) {
+      throw Object.assign(new Error("unconfirmed"), { unconfirmed: true });
+    }
+    if (left.length) throw e;
+  }
+  S.form = null;
   setReceipt(null);
   await refreshQuiet();
 }

@@ -9,6 +9,11 @@ export const NOTE_NOT_STORED = "BasalMind does not store what you keep here. It 
 export const NOTE_SECURE = "You are in charge of keeping your Cloudflare account and your devices secure.";
 export const NOTE_SEARCH = "Search looks for your words on this device. It does not interpret them or give advice.";
 export const ALWAYS = "Emergency: call 911.";
+export const SEARCH_MAX = 500;
+export const NOT_DELETED = "Nothing was deleted. Try again.";
+export const DELETE_UNSURE = "We couldn't confirm whether your entries were deleted. Open your journal again to check.";
+// A journal entry is for its writer only: no browser or add-on spelling service is offered the words (an enhanced spell check sends them out).
+export const PRIVATE_INPUT = { autocomplete: "off", spellcheck: "false", autocorrect: "off", autocapitalize: "off", writingsuggestions: "false", "data-gramm": "false", "data-gramm_editor": "false" };
 const DELETE_ALL_ASK = "Delete every journal entry? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days.";
 
 const fold = (s) => String(s || "").normalize("NFKC").toLowerCase();
@@ -19,6 +24,8 @@ export function searchEntries(items, query) {
   const hit = (it) => words.every((w) => fold(promptText(it.prompt) + " " + it.text + " " + it.day + " " + String(it.thing).replace(/_/g, " ")).includes(w));
   return items.filter(hit).sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(b.updated_at).localeCompare(String(a.updated_at)));
 }
+
+export const exportJson = (items) => JSON.stringify({ entries: items }, null, 2) + "\n";
 
 export function exportText(items) {
   return searchEntries(items, "").map((it) => it.day + " - " + String(it.thing).replace(/_/g, " ") + "\n" + (promptText(it.prompt) ? promptText(it.prompt) + "\n" : "") + it.text + "\n").join("\n");
@@ -40,13 +47,27 @@ export function buildSafety(data) {
   return made;
 }
 
+// Two results of the floor read as one: the save's and the search box's. The more urgent words win, neither hides the other.
+export function both(a, b) {
+  const has = (word) => [a, b].some((k) => !!k && k.includes(word));
+  const harm = has("self_harm"), urgent = has("emergency");
+  return harm && urgent ? "self_harm_emergency" : urgent ? "emergency" : harm ? "self_harm" : null;
+}
+
 export function makeJournal(d) {
   const { el, btn } = d;
   let built = null;
   const safety = () => built || (built = buildSafety(SAFETY_DATA));
-  let query = "", shown = PAGE, flagged = null, asking = false, error = "";
+  let query = "", shown = PAGE, savedFlag = null, searchFlag = null, asking = false, error = "";
 
   const helpBox = (kind) => kind ? el("div", { class: "journal-help", role: "alert" }, ...safety().lines(kind).map((t) => el("p", { text: t }))) : null;
+  function fillFlag(slot) {
+    slot.textContent = "";
+    const box = helpBox(both(savedFlag, searchFlag));
+    if (box) slot.append(box);
+    return slot;
+  }
+  const flagBox = () => fillFlag(el("div", { "data-role": "journal-flag" }));
 
   function helpline(things) {
     const seen = new Map(things.map((t) => [safety().helplines[t] ? safety().helplines[t].contact : "", safety().helplines[t]]));
@@ -78,8 +99,8 @@ export function makeJournal(d) {
     return found;
   }
 
-  function download() {
-    const a = el("a", { href: URL.createObjectURL(new Blob([exportText(d.items())], { type: "text/plain" })), download: "my-journal.txt" });
+  function download(body, type, name) {
+    const a = el("a", { href: URL.createObjectURL(new Blob([body], { type })), download: name });
     document.body.append(a);
     a.click();
     a.remove();
@@ -91,9 +112,9 @@ export function makeJournal(d) {
     try {
       await d.eraseAll();
       asking = false;
-      flagged = null;
+      savedFlag = searchFlag = null;
     } catch (e) {
-      error = "Nothing was deleted. Try again.";
+      error = e && e.unconfirmed ? DELETE_UNSURE : NOT_DELETED;
     }
     d.render();
   }
@@ -101,25 +122,25 @@ export function makeJournal(d) {
   function view() {
     const list = el("div", { class: "list-area" }), more = el("div", { class: "row" });
     const found = drawList(list, more);
-    const search = el("input", { type: "text", id: "journal-search", class: "journal-search", autocomplete: "off", spellcheck: "false", "aria-label": "Search my entries", placeholder: "Search my entries" });
+    const search = el("input", { type: "text", id: "journal-search", class: "journal-search", maxlength: SEARCH_MAX, ...PRIVATE_INPUT, "aria-label": "Search my entries", placeholder: "Search my entries" });
     search.value = query;
-    let help = helpBox(flagged);
-    const helpSlot = el("div", null, help);
+    const helpSlot = flagBox();
+    const thingsOf = (rows) => [...new Set(rows.slice(0, shown).map((it) => it.thing))];
+    const things = thingsOf(found);
+    const foot = footLine(things);
     search.addEventListener("input", () => {
-      query = search.value;
+      query = search.value.slice(0, SEARCH_MAX);
       shown = PAGE;
-      flagged = safety().check(query);
-      helpSlot.textContent = "";
-      const box = helpBox(flagged);
-      if (box) helpSlot.append(box);
-      drawList(list, more);
+      searchFlag = safety().check(query);
+      fillFlag(helpSlot);
+      foot.textContent = footText(thingsOf(drawList(list, more)));      // the helpline follows what the search shows
     });
-    const things = [...new Set(found.slice(0, shown).map((it) => it.thing))];
     const tools = asking
       ? el("div", { class: "journal-help" }, el("p", { text: DELETE_ALL_ASK }), el("div", { class: "error", role: "alert", text: error }),
           el("div", { class: "row" }, btn("Delete all entries", doErase, "danger", { id: "erase-yes" }), btn("Keep them", () => { asking = false; error = ""; d.render(); }, "", { id: "erase-no" })))
       : el("div", { class: "row" },
-          d.framed ? null : btn("Download my journal", download, "link", { id: "download" }),
+          d.framed ? null : btn("Download my journal", () => download(exportText(d.items()), "text/plain", "my-journal.txt"), "link", { id: "download" }),
+          d.framed ? null : btn("Download everything (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
           btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
     return el("div", { class: "panel journal" },
       d.receipt(),
@@ -128,7 +149,7 @@ export function makeJournal(d) {
       list, more, tools,
       el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }),
       d.framed ? el("p", { class: "journal-note", text: "To download your entries, open your pod in its own tab." }) : null,
-      d.footer(), footLine(things));
+      d.footer(), foot);
   }
 
   // The write form's question picker: "Free writing" or one of the thing's fixed questions. Redrawn when the thing changes.
@@ -156,10 +177,15 @@ export function makeJournal(d) {
   return {
     view,
     promptField,
-    // Never blocks a save: the lines are shown with the list after it.
-    saved(value) { flagged = safety().check(value.text); },
-    formHelp(form) { return el("div", null, helpBox(flagged), footLine(form.values.thing ? [form.values.thing] : [])); },
-    reset() { query = ""; shown = PAGE; flagged = null; asking = false; error = ""; },
+    // Read at the moment Save is tapped, before anything is sent: a failed save, a lost session or a missing field still shows the lines. Never blocks a save.
+    submitted(text) {
+      savedFlag = safety().check(text);
+      for (const slot of document.querySelectorAll('[data-role="journal-flag"]')) fillFlag(slot);
+    },
+    flagBox,
+    formHelp(form) { return el("div", null, flagBox(), footLine(form.values.thing ? [form.values.thing] : [])); },
+    // What the last save raised stays until the next save or delete all.
+    reset() { query = ""; shown = PAGE; searchFlag = null; asking = false; error = ""; },
     today() { const n = new Date(); return n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0"); },
   };
 }

@@ -65,7 +65,7 @@ const ROUTES = [
   { method: "POST", re: /^\/panel\/api\/(lock|summary\/ack|passkeys\/remove\/begin|passkeys\/remove)$/, auth: "session", mode: "panel" },
   { method: "GET", re: /^\/panel\/api\/passkeys$/, auth: "session", mode: "panel" },
   { method: "GET", re: new RegExp(`^/panel/api/facet/${FACET_SEG}$`), auth: "session", mode: "panel" },
-  { method: "POST", re: new RegExp(`^/panel/api/facet/${FACET_SEG}/(ops|undo|erase/begin|erase)$`), auth: "session", mode: "panel" },
+  { method: "POST", re: new RegExp(`^/panel/api/facet/${FACET_SEG}/(ops|undo|forget|erase/begin|erase)$`), auth: "session", mode: "panel" },
 ];
 
 export function matchRoute(method, path) {
@@ -721,6 +721,7 @@ export class PodRoot extends DurableObject {
     app.get("/panel/api/facet/:facet", sess(async (c) => this.facetCall("read", facetOf(c))));
     app.post("/panel/api/facet/:facet/ops", sess(async (c, b) => this.facetCall("apply", facetOf(c), b)));
     app.post("/panel/api/facet/:facet/undo", sess(async (c, b) => this.facetCall("undo", facetOf(c), b)));
+    app.post("/panel/api/facet/:facet/forget", sess(async (c, b) => this.facetCall("forget", facetOf(c), b)));
     // Delete all: a FRESH passkey tap even while unlocked (the remove-device pattern), and only for a facet that offers it.
     const erasable = (c) => {
       const f = facetOf(c);
@@ -731,7 +732,9 @@ export class PodRoot extends DurableObject {
     app.post("/panel/api/facet/:facet/erase", sess(async (c, b, s) => {
       const f = erasable(c);
       await P.confirmErase(s, b.assertion);
-      return this.facetCall("erase", f);
+      const out = await this.facetCall("erase", f);
+      await P.appendLog("facet_erased", s.credentialId.slice(0, 6), {});      // that it happened, never what was there
+      return out;
     }));
   }
 

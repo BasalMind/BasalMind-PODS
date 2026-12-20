@@ -6,7 +6,7 @@ import { Txt } from "../lib.js";
 
 export const Entry = z.strictObject({
   thing: z.enum(["alcohol", "doomscrolling", "something_else", "tobacco", "vaping"]),
-  day: Txt(10),
+  day: Txt(10).check(z.regex(/^\d{4}-\d{2}-\d{2}$/)),
   prompt: z.optional(Txt(8)),
   text: Txt(3000),
 });
