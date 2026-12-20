@@ -69,7 +69,7 @@ export function makePlans(d) {
     const draft = drafts[thing] || (drafts[thing] = { id: crypto.randomUUID(), text: item ? item.text : "", mark: !!(item && item.ai_may_read), stored: item ? item.text : "" });
     if (item && draft.text === draft.stored && draft.stored !== item.text) Object.assign(draft, { text: item.text, stored: item.text, mark: !!item.ai_may_read });      // untouched: follow the pod
     const count = el("p", { class: "journal-note journal-count" });
-    const box = el("textarea", { id: "plan-text", "data-field": "text", rows: 6, maxlength: PLAN_MAX, ...PRIVATE_INPUT, "aria-label": PROMPT });
+    const box = el("textarea", { id: "plan-text", "data-field": "text", rows: 4, maxlength: PLAN_MAX, ...PRIVATE_INPUT, "aria-label": PROMPT });
     box.value = draft.text;
     const counted = () => { count.textContent = box.value.length + " of " + PLAN_MAX; };
     counted();
