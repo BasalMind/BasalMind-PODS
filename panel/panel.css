@@ -92,6 +92,7 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .panel.journal-form { overflow-y: auto; }
 .panel.journal-form > * { flex: none; }
 .panel.journal-form > .form { overflow: visible; }
+.panel.journal .receipt { line-height: 2.2; }      /* a focused Undo / Delete now ring never crosses the line above */
 .panel.journal > * { flex: none; }
 .panel.journal .list-area { overflow: visible; }
 .panel.journal > [data-role="journal-helpline"] { position: sticky; bottom: -12px; margin: auto 0 -12px; padding: 6px 0 12px; background: var(--bg); border-top: 1px solid var(--line); }

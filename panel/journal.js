@@ -179,6 +179,7 @@ export function makeJournal(d) {
     promptField,
     // Read at the moment Save is tapped, before anything is sent: a failed save, a lost session or a missing field still shows the lines. Never blocks a save.
     submitted(text) {
+      if (!String(text || "").trim()) return;      // an empty tap on Save never clears what an earlier save raised
       savedFlag = safety().check(text);
       for (const slot of document.querySelectorAll('[data-role="journal-flag"]')) fillFlag(slot);
     },

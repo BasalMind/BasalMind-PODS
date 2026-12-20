@@ -346,8 +346,8 @@ function footerEl() {
 const HOURS = Math.round(UNDO_WINDOW_MS / 3600000);
 function receiptText(r) {
   if (r.undone) return "Undone.";
-  if (r.kind === "remove" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Deleted for good." : "Deleted. It can be brought back for " + HOURS + " hours.";
-  if (r.kind === "set" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Saved. The earlier wording is deleted." : "Saved. The earlier wording is kept for " + HOURS + " hours.";
+  if (r.kind === "remove" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Deleted. It can't be brought back here." : "Deleted. A copy is kept for " + HOURS + " hours.";
+  if (r.kind === "set" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Saved. The earlier wording can't be brought back here." : "Saved. The earlier wording is kept for " + HOURS + " hours.";
   return "Saved to your " + noun() + ".";
 }
 function renderReceipt() {
