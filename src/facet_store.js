@@ -31,6 +31,7 @@ import { facet as journal } from "../schema/facets/journal.js";
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
 export const MAX_OPS_PER_RECEIPT = 20;
+const ALARM_RETRY_MS = 60 * 60 * 1000;
 export const PURGE_SLACK_MS = 1000;      // purge() keeps a copy exactly as old as the window, so the alarm fires just after it
 
 const DEFS = { health, money, memoir, journal };
@@ -123,12 +124,20 @@ export class FacetStore extends DurableObject {
     if (oldest.length) await this.ctx.storage.setAlarm(Math.min(...oldest) + UNDO_WINDOW_MS + PURGE_SLACK_MS);
   }
 
+  // An alarm lost to an error is set again here (an hour on), and by any later read or write.
   async alarm() {
-    const self = this.rows(`SELECT name FROM facet_self;`)[0];
-    if (!self) return;
-    this.ensure(self.name);
-    this.purge(self.name);
-    await this.arm(self.name);
+    let done = false;
+    try {
+      const self = this.rows(`SELECT name FROM facet_self;`)[0];
+      if (self) {
+        this.ensure(self.name);
+        this.purge(self.name);
+        await this.arm(self.name);
+      }
+      done = true;
+    } finally {
+      if (!done) await this.ctx.storage.setAlarm(Date.now() + ALARM_RETRY_MS);
+    }
   }
 
   // body: { receipt_id } -> { ok }. "Delete now": every copy kept for Undo of the items that write touched goes at once (an entry's text also sits
@@ -143,7 +152,7 @@ export class FacetStore extends DurableObject {
       for (const { list, item_id } of items) {
         this.sql(`UPDATE ${facet}_ops SET value_json = NULL WHERE list = ? AND item_id = ?;`, list, item_id);
         this.sql(`DELETE FROM facet_op_prior WHERE op_id IN (SELECT op_id FROM ${facet}_ops WHERE list = ? AND item_id = ?);`, list, item_id);
-        this.sql(`UPDATE facet_receipts SET leave_out_text = NULL, purged = 1
+        this.sql(`UPDATE facet_receipts SET leave_out_text = NULL, purged = 1, ops_hash = ''
           WHERE receipt_id IN (SELECT receipt_id FROM ${facet}_ops WHERE list = ? AND item_id = ?);`, list, item_id);
       }
     });
@@ -164,6 +173,7 @@ export class FacetStore extends DurableObject {
     this.sql(`UPDATE ${facet}_ops SET value_json = NULL WHERE value_json IS NOT NULL AND at < ?;`, new Date(cut).toISOString());
     this.sql(`DELETE FROM facet_op_prior WHERE at < ?;`, cut);
     this.sql(`UPDATE facet_receipts SET leave_out_text = NULL, purged = 1 WHERE purged = 0 AND at < ?;`, cut);
+    this.sql(`UPDATE facet_receipts SET ops_hash = '' WHERE purged = 1 AND ops_hash <> '';`);      // a hash of the words goes with them
     this.sql(`UPDATE facet_receipts SET leave_out_text = NULL WHERE leave_out_text IS NOT NULL;`);      // release 1: a word an older panel's tick kept is dropped
   }
 
@@ -183,6 +193,7 @@ export class FacetStore extends DurableObject {
         return item;
       });
     }
+    await this.arm(facet);      // a lost alarm comes back the next time the pod is read
     const cut = Date.now() - UNDO_WINDOW_MS;
     const undoable = this.rows(
       `SELECT receipt_id, at FROM facet_receipts r WHERE kind = 'write' AND at >= ? AND purged = 0
@@ -226,7 +237,8 @@ export class FacetStore extends DurableObject {
     const opsHash = await sha256Hex(canonicalJson({ ops, leave_out: false }));      // the same hash a pre-release-1 write without the tick had
     const existing = this.rows(`SELECT * FROM facet_receipts WHERE receipt_id = ?;`, receiptId)[0];
     if (existing) {
-      if (existing.kind !== "write" || existing.ops_hash !== opsHash) throw new FacetError(409, "receipt_conflict");
+      if (existing.kind !== "write" || (existing.ops_hash !== "" && existing.ops_hash !== opsHash)) throw new FacetError(409, "receipt_conflict");
+      await this.arm(facet);
       return { receipt_id: receiptId, op_ids: JSON.parse(existing.op_ids) };
     }
     const now = Date.now();

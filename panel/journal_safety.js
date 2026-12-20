@@ -61,7 +61,7 @@ export function makeSafety(data) {
 
   // Where JavaScript reads differently from core: Python's case-blind match takes the Turkish dotted and dotless i for "i", and Python counts
   // U+001C-001F and U+0085 as white space.
-  const asCore = (s) => s.replace(/[\u0130\u0131]/g, "i").replace(/(?<=i)\u0307/gi, "").replace(/[\u001c-\u001f\u0085]/g, " ");
+  const asCore = (s) => s.replace(/[\u0130\u0131]/g, "i").replace(/([iI])\u0307/g, "$1").replace(/[\u001c-\u001f\u0085]/g, " ");
 
   function check(input) {
     if (typeof input !== "string" || !input.trim()) return null;

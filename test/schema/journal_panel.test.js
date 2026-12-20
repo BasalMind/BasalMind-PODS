@@ -1,6 +1,6 @@
 // cutback-journal-1: what the journal screen does with entries, and that it tells BasalMind's page nothing.
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { searchEntries, exportText, exportJson, both, PRIVATE_INPUT } from "../../panel/journal.js";
 import { PROMPTS, promptText } from "../../panel/journal_prompts.js";
 
@@ -75,5 +75,14 @@ describe("after the independent review", () => {
     expect(p.indexOf("journal.submitted(")).toBeLessThan(p.indexOf('"/panel/api/facet/" + S.facet + "/ops"'));
     expect(p).toContain("if (!QUIET_FACETS.includes(S.facet)) S.form = null;");
     expect(p).toContain('setView(S.form ? "form" : "list");');
+  });
+});
+
+describe("older browsers", () => {
+  // Safari before 16.4 cannot parse a lookbehind written in the source: the whole panel would fail to load. The exported rules are compiled at run time instead.
+  it("no panel script writes a lookbehind, outside the exported rule strings", () => {
+    for (const p of readdirSync(new URL("../../panel/", import.meta.url))) {
+      if (p.endsWith(".js") && p !== "journal_rules.js") expect(read("panel/" + p).includes("(?<"), p).toBe(false);
+    }
   });
 });

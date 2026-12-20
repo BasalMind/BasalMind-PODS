@@ -236,7 +236,7 @@ function viewLocked() {
     "div",
     { class: "panel centered" },
     el("h1", { text: "Unlock your " + facetTitle().toLowerCase() }),
-    S.form ? el("p", { class: "journal-note", text: "Your unsaved entry is still here. Unlock to go back to it." }) : null,
+    S.form ? el("p", { class: "journal-note", text: "Your unsaved entry is safe. Unlock to keep writing." }) : null,
     S.facet === "journal" ? journal.flagBox() : null,
     S.msg ? el("p", { class: "error", role: "alert", text: S.msg }) : null,
     btn("Unlock", doUnlock, "primary", { id: "unlock" })
@@ -345,6 +345,8 @@ function footerEl() {
 // ---------- receipts ----------
 const HOURS = Math.round(UNDO_WINDOW_MS / 3600000);
 function receiptText(r) {
+  // an undone new entry or edit: the words taken back are still in the Undo copy
+  if (r.undone && QUIET_FACETS.includes(S.facet) && r.kind !== "remove") return r.forgotten ? "Undone. It can't be brought back here." : "Undone. A copy is kept for " + HOURS + " hours.";
   if (r.undone) return "Undone.";
   if (r.kind === "remove" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Deleted. It can't be brought back here." : "Deleted. A copy is kept for " + HOURS + " hours.";
   if (r.kind === "set" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Saved. The earlier wording can't be brought back here." : "Saved. The earlier wording is kept for " + HOURS + " hours.";
@@ -360,9 +362,14 @@ function renderReceipt() {
     return;
   }
   receiptEl.append(document.createTextNode(receiptText(r) + " "));
-  if (r.undone || r.expired || r.forgotten) return;
+  if (r.expired || r.forgotten) return;
+  const quiet = QUIET_FACETS.includes(S.facet);
+  if (r.undone) {
+    if (quiet && r.kind !== "remove") receiptEl.append(btn("Delete now", doForget, "link", { id: "forget" }));
+    return;
+  }
   receiptEl.append(btn("Undo", doUndo, "link", { id: "undo" }));
-  if (QUIET_FACETS.includes(S.facet) && r.kind !== "add") receiptEl.append(btn(r.kind === "remove" ? "Delete now" : "Delete the old wording now", doForget, "link", { id: "forget" }));
+  if (quiet && r.kind !== "add") receiptEl.append(btn(r.kind === "remove" ? "Delete now" : "Delete the old wording now", doForget, "link", { id: "forget" }));
 }
 function setReceipt(r) {
   clearTimeout(undoTimer);
@@ -664,6 +671,7 @@ async function doUndo() {
   }
   const opId = (out.op_ids && out.op_ids[0]) || r.op_id;
   r.undone = true;
+  if (out.receipt_id) r.receipt_id = out.receipt_id;      // Delete now after an Undo names the undo's own receipt
   setReceipt(r);
   send({ type: "undone", facet: S.facet, op_id: opId });
   await refreshQuiet();
@@ -671,7 +679,7 @@ async function doUndo() {
 
 async function doForget() {
   const r = S.receipt;
-  if (!r || r.undone || r.forgotten || !r.receipt_id) return;
+  if (!r || r.forgotten || !r.receipt_id) return;
   try {
     await api("/panel/api/facet/" + S.facet + "/forget", { auth: true, body: { receipt_id: r.receipt_id } });
   } catch (e) {

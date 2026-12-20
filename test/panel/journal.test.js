@@ -114,3 +114,39 @@ describe("journal: the undo copy", () => {
     expect((await write(token, bad)).status).toBe(400);
   });
 });
+
+describe("journal: a lost alarm and the hash of the words", () => {
+  const drop = () => runInDurableObject(store(), async (inst, state) => state.storage.deleteAlarm());
+  const hashes = () => runInDurableObject(store(), async (inst, state) => [...state.storage.sql.exec(`SELECT ops_hash FROM facet_receipts WHERE kind = 'write';`)].map((r) => r.ops_hash));
+
+  it("a read, or a retry of the same save, sets the alarm again", async () => {
+    const { token } = await ready();
+    const body = { receipt_id: uuid(), ops: [entry("words")] };
+    expect((await call("/panel/api/facet/journal/ops", { token, body })).status).toBe(200);
+    await drop();
+    await call("/panel/api/facet/journal", { method: "GET", token });
+    expect(await alarmAt()).not.toBeNull();
+    await drop();
+    expect((await call("/panel/api/facet/journal/ops", { token, body })).status).toBe(200);
+    expect(await alarmAt()).not.toBeNull();
+  });
+
+  it("an undone new entry can be deleted now with the undo's receipt, and no hash of the words stays", async () => {
+    const { token } = await ready();
+    const made = await write(token, entry("words that must go"));
+    const undone = await call("/panel/api/facet/journal/undo", { token, body: { receipt_id: made.json.receipt_id } });
+    expect(await copies()).toContain("words that must go");
+    expect((await call("/panel/api/facet/journal/forget", { token, body: { receipt_id: undone.json.receipt_id } })).status).toBe(200);
+    expect(await copies()).toBe("[[],[]]");
+    expect(await hashes()).toEqual([""]);
+  });
+
+  it("the hash goes with the copy when the window ends", async () => {
+    const { token } = await ready();
+    await write(token, entry("words"));
+    expect((await hashes())[0]).toMatch(/^[0-9a-f]{64}$/);
+    await runInDurableObject(store(), async (inst, state) => { state.storage.sql.exec(`UPDATE facet_receipts SET at = ?;`, Date.now() - 25 * 3600 * 1000); });
+    await call("/panel/api/facet/journal", { method: "GET", token });
+    expect(await hashes()).toEqual([""]);
+  });
+});
