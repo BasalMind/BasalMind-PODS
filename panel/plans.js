@@ -1,6 +1,6 @@
 // The person's own plan for one thing (cutback-journal-1). One plan per thing, in their own pod. The same safety floor as the journal runs here, on
 // this device, when Save is tapped; it never blocks a save. Nothing typed here is sent to BasalMind or to any AI.
-import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, MARK_LABEL } from "./journal.js";
+import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, NOTE_SECURE, MARK_LABEL, markSwitch } from "./journal.js";
 import { SAFETY_DATA } from "./journal_rules.js";
 
 export const PROMPT = "Your plan, in your own words.";
@@ -20,7 +20,7 @@ export function makePlans(d) {
   let built = null;
   const safety = () => built || (built = buildSafety(SAFETY_DATA));
   const drafts = {};      // unsaved words, in memory only: they come back after a lock
-  let flagged = null, error = "", saving = false, attempt = null;
+  let flagged = null, error = "", saving = false, attempt = null, about = false;
 
   function fillFlag(slot) {
     slot.textContent = "";
@@ -75,17 +75,20 @@ export function makePlans(d) {
     counted();
     box.addEventListener("input", () => { draft.text = box.value; counted(); });
     box.addEventListener("compositionend", counted);
-    const mark = el("button", { type: "button", class: "pill", id: "ai_may_read", "aria-pressed": draft.mark ? "true" : "false", text: PLAN_MARK_LABEL,
-      onclick: () => { draft.mark = !draft.mark; mark.setAttribute("aria-pressed", draft.mark ? "true" : "false"); } });
+    const mark = markSwitch(el, PLAN_MARK_LABEL, !!draft.mark, (on) => { draft.mark = on; });
+    const notes = el("div", { class: "journal-about" }, el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }));
+    notes.hidden = !about;
+    const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this plan", title: "About this plan", "aria-expanded": about ? "true" : "false",
+      onclick: () => { about = !about; notes.hidden = !about; info.setAttribute("aria-expanded", about ? "true" : "false"); } }, el("span", { class: "i-info", "aria-hidden": "true", text: "i" }));
     const saveBtn = btn("Save", () => save(thing, item), "primary", { id: "save" });
     saveBtn.disabled = saving;
     return el("div", { class: "panel journal plan" },
       d.framed ? null : d.tabs(),
-      el("div", { class: "journal-bar" }, saveBtn, item ? btn("Remove", () => d.remove(thing, item).then(() => { delete drafts[thing]; flagged = null; d.render(); }), "link", { id: "remove" }) : null, d.footer()),
-      d.receipt(), el("div", { class: "error", role: "alert", text: error }), flagBox(),
-      el("p", { class: "journal-note", text: PROMPT }), thing === "alcohol" ? caution() : null,
-      box, count, el("div", { class: "journal-markrow" }, mark),
-      el("p", { class: "journal-note", text: NOTE_NOT_STORED }),
+      el("div", { class: "journal-bar" }, saveBtn, item ? btn("Remove", () => d.remove(thing, item).then(() => { delete drafts[thing]; flagged = null; d.render(); }), "link", { id: "remove" }) : null, info, d.footer()),
+      notes,
+      el("div", { class: "journal-scroll" }, d.receipt(), el("div", { class: "error", role: "alert", text: error }), flagBox(),
+        el("p", { class: "journal-note", text: PROMPT }), thing === "alcohol" ? caution() : null,
+        box, count, el("div", { class: "journal-markrow" }, mark)),
       foot(thing));
   }
 

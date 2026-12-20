@@ -25,6 +25,19 @@ export const DELETE_UNSURE = "We couldn't confirm whether your entries were dele
 export const PRIVATE_INPUT = { autocomplete: "off", spellcheck: "false", autocorrect: "off", autocapitalize: "off", writingsuggestions: "false", "data-gramm": "false", "data-gramm_editor": "false" };
 const DELETE_ALL_ASK = "Delete every journal entry? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days.";
 
+// An on/off switch with its state in words, used for "may my own AI read this". Off unless the person turns it on; Save never changes it.
+export function markSwitch(el, label, on, change) {
+  const state = el("span", { class: "switch-state", text: on ? "On" : "Off" });
+  const node = el("button", { type: "button", role: "switch", class: "switch", id: "ai_may_read", "aria-checked": on ? "true" : "false", "aria-label": label,
+    onclick: () => {
+      on = !on;
+      node.setAttribute("aria-checked", on ? "true" : "false");
+      state.textContent = on ? "On" : "Off";
+      change(on);
+    } }, el("span", { class: "switch-label", text: label }), el("span", { class: "switch-track", "aria-hidden": "true" }), state);
+  return node;
+}
+
 // The card shows the first line only (CSS cuts it at two lines); the whole entry opens on a tap.
 export function preview(text) {
   const lines = String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

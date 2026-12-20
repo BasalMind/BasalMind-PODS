@@ -132,3 +132,13 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .panel.journal, .panel.journal-form { scroll-padding: 64px 0 96px; }
 /* a narrow phone's frame is about 310 px: the bar stays one row */
 @media (max-width: 340px) { .journal-bar { gap: 4px; } .journal-bar > button.primary { padding-inline: 0.55rem; } .journal-bar .icon-btn { width: 32px; } .journal-bar button.link { padding-inline: 0.15rem; } }
+.switch { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 44px; border: none; background: none; padding: 4px 0; text-align: left; }
+.switch:hover:not(:disabled) { background: none; }
+.switch-track { position: relative; flex: none; width: 40px; height: 22px; border-radius: 11px; border: 2px solid var(--muted); }
+.switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
+.switch[aria-checked="true"] .switch-track { background: var(--text); border-color: var(--text); }
+.switch[aria-checked="true"] .switch-track::after { left: 20px; background: var(--bg); }
+.switch-state { font-weight: 700; min-width: 2rem; }
+.panel.plan .error:empty, .panel.plan .receipt:empty { display: none; }
+.panel.plan .journal-note { margin: 2px 0; overflow-wrap: anywhere; }
+.panel.plan .receipt { line-height: 1.8; }

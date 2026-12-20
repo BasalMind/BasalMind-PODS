@@ -4,7 +4,7 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
-import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL } from "/assets/journal.js";
+import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL, markSwitch } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 import { makePlans } from "/assets/plans.js";
 
@@ -526,11 +526,7 @@ function viewForm() {
   const prompts = isJournal ? journal.promptField(F) : null;
   // The person's own yes for any AI, per entry, first in the form so it is on screen without scrolling. Shown where the pod has an AI at all.
   if (isJournal && smart.available) {
-    const mark = el("button", { type: "button", class: "pill", id: "ai_may_read", "aria-pressed": F.values.ai_may_read ? "true" : "false", text: MARK_LABEL,
-      onclick: () => {
-        F.values.ai_may_read = !F.values.ai_may_read;
-        mark.setAttribute("aria-pressed", F.values.ai_may_read ? "true" : "false");
-      } });
+    const mark = markSwitch(el, MARK_LABEL, !!F.values.ai_may_read, (on) => { F.values.ai_may_read = on; });
     form.append(el("div", { class: "journal-markrow" }, mark));
   }
   for (const f of specFields(l)) {
