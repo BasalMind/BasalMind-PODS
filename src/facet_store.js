@@ -112,7 +112,7 @@ export class FacetStore extends DurableObject {
     ) STRICT;`);
     this.sql(`CREATE TABLE IF NOT EXISTS facet_self (name TEXT PRIMARY KEY) STRICT;`);      // alarm() has no arguments: it reads its own facet here
     this.sql(`INSERT OR IGNORE INTO facet_self (name) VALUES (?);`, facet);
-    if (facet === "journal") ensureSmart((q, ...b) => this.sql(q, ...b));
+    if (facet === "journal") ensureSmart((q, ...b) => this.sql(q, ...b));      // the mark column (pods older than it) and the one view the AI reads
     this.facetName = facet;
     return def;
   }
@@ -241,7 +241,7 @@ export class FacetStore extends DurableObject {
   writeItem(facet, def, list, id, value, at) {
     const fields = def.lists[list].fields.map((f) => f.name);
     const cols = ["id", ...fields, "updated_at"];
-    const vals = [id, ...fields.map((f) => toColumn(value[f])), at];
+    const vals = [id, ...fields.map((f) => toColumn(f === "ai_may_read" ? value[f] ?? 0 : value[f])), at];      // an Undo copy from before the mark means no
     this.sql(
       `INSERT INTO ${this.table(facet, list)} (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})
        ON CONFLICT (id) DO UPDATE SET ${cols.slice(1).map((c) => `"${c}" = excluded."${c}"`).join(", ")};`,

@@ -10,6 +10,7 @@ export const Entry = z.strictObject({
   day: Txt(10).check(z.regex(/^\d{4}-\d{2}-\d{2}$/)),
   prompt: z.optional(Txt(8)),
   text: Txt(5000),
+  ai_may_read: z._default(z.boolean(), false),      // the person's own yes, per entry (Jonah 2026-12-20); a new entry is no
 });
 
 export const facet = {

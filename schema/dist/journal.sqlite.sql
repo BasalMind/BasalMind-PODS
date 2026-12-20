@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS journal_entries (
   "day" TEXT NOT NULL CHECK ("day" IS NULL OR (length("day") >= 1 AND length("day") <= 10)),
   "prompt" TEXT CHECK ("prompt" IS NULL OR (length("prompt") >= 1 AND length("prompt") <= 8)),
   "text" TEXT NOT NULL CHECK ("text" IS NULL OR (length("text") >= 1 AND length("text") <= 5000)),
+  "ai_may_read" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_may_read" IS NULL OR ("ai_may_read" IN (0, 1))),
   "updated_at" TEXT NOT NULL
 );
 

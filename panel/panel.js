@@ -4,7 +4,7 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
-import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO } from "/assets/journal.js";
+import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 
 const FRAMED = window.parent !== window;
@@ -497,7 +497,7 @@ async function loadFacet() {
 function newForm(list, mode, item) {
   const values = {};
   if (!item && S.facet === "journal") values.day = journal.today();
-  if (item) for (const f of specFields(list)) if (item[f.name] != null) values[f.name] = String(item[f.name]);
+  if (item) for (const f of specFields(list)) if (item[f.name] != null) values[f.name] = f.name === "ai_may_read" ? !!item[f.name] : String(item[f.name]);
   return { list, mode, itemId: item ? item.id : crypto.randomUUID(), values, error: "", saving: false, attempt: null };
 }
 function openForm(list, mode, item) {
@@ -520,7 +520,17 @@ function viewForm() {
   const err = el("div", { class: "error", role: "alert", "aria-live": "assertive" });
   err.textContent = F.error;
   const prompts = isJournal ? journal.promptField(F) : null;
+  // The person's own yes for any AI, per entry, first in the form so it is on screen without scrolling. Shown where the pod has an AI at all.
+  if (isJournal && smart.available) {
+    const mark = el("button", { type: "button", class: "pill", id: "ai_may_read", "aria-pressed": F.values.ai_may_read ? "true" : "false", text: MARK_LABEL,
+      onclick: () => {
+        F.values.ai_may_read = !F.values.ai_may_read;
+        mark.setAttribute("aria-pressed", F.values.ai_may_read ? "true" : "false");
+      } });
+    form.append(el("div", { class: "journal-markrow" }, mark));
+  }
   for (const f of specFields(l)) {
+    if (f.name === "ai_may_read") continue;      // the switch above
     if (prompts && f.name === "prompt") {
       form.append(prompts.node);
       continue;
@@ -604,6 +614,10 @@ async function doSave() {
   if (S.facet === "journal") journal.submitted(F.values.text || "");
   const value = {};
   for (const f of specFields(l)) {
+    if (f.name === "ai_may_read") {
+      value[f.name] = !!F.values[f.name];
+      continue;
+    }
     const v = (F.values[f.name] || "").trim();
     if (!v) {
       if (f.required) {

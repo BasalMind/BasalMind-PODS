@@ -29,7 +29,7 @@ async function ready() {
   const token = (await unlock(s.auth)).json.token;
   const post = (path, body) => call("/panel/api/facet/journal/" + path, { token, body });
   const write = (op) => post("ops", { receipt_id: uuid(), ops: [{ list: "entries", ...op }] });
-  const add = async (text) => { const id = uuid(); const r = await write({ op: "add", id, value: { thing: "alcohol", day: "2026-12-20", text } }); expect(r.status).toBe(200); return { id, receipt: r.json.receipt_id }; };
+  const add = async (text, mark = true) => { const id = uuid(); const r = await write({ op: "add", id, value: { thing: "alcohol", day: "2026-12-20", text, ...(mark ? { ai_may_read: true } : {}) } }); expect(r.status).toBe(200); return { id, receipt: r.json.receipt_id }; };
   const search = async (q) => (await post("search", { q })).json;
   const turnOn = async () => expect((await post("smart", { on: true, version: "v1-2026-12-20" })).status).toBe(200);
   return { token, post, write, add, search, turnOn };
@@ -65,7 +65,7 @@ describe("smarter journal search", () => {
     await p.search("tired");
     expect(await vectors()).toEqual([a.id, b.id].sort());
     await setAI({ run: async () => { throw new Error("down"); } });      // nothing can refill, so what is gone stays gone
-    const edited = await p.write({ op: "set", id: a.id, value: { thing: "alcohol", day: "2026-12-20", text: "Other words" } });
+    const edited = await p.write({ op: "set", id: a.id, value: { thing: "alcohol", day: "2026-12-20", text: "Other words", ai_may_read: true } });
     expect(edited.status).toBe(200);      // a save never fails because of the model
     expect(await vectors()).toEqual([b.id]);
     await setAI(fake);
@@ -82,6 +82,31 @@ describe("smarter journal search", () => {
     expect(await vectors()).toEqual([b.id]);
     await p.post("smart", { on: false });
     expect(await vectors()).toEqual([]);
+  });
+  it("only a marked entry ever reaches the model; a new one starts at no; marking it no drops its search data", async () => {
+    const p = await ready();
+    await p.turnOn();
+    const no = await p.add("I dozed in secret", false);
+    const yes = await p.add("I dozed all day");
+    expect((await p.search("tired")).ids).toEqual([yes.id]);
+    expect(sent.flatMap((s) => s.text)).not.toContain("I dozed in secret");
+    expect(await vectors()).toEqual([yes.id]);
+    expect(no.id).not.toBe(yes.id);
+    await setAI({ run: async () => { throw new Error("down"); } });
+    await p.write({ op: "set", id: yes.id, value: { thing: "alcohol", day: "2026-12-20", text: "I dozed all day", ai_may_read: false } });
+    expect(await vectors()).toEqual([]);
+    const seen = await runInDurableObject(store(), async (inst, state) => [...state.storage.sql.exec("SELECT entry_id FROM ai_readable_passages;")].length);
+    expect(seen).toBe(0);
+  });
+  it("a pod whose table is older than the mark gets the column, every entry at no", async () => {
+    await runInDurableObject(store(), async (inst, state) => {
+      state.storage.sql.exec(`CREATE TABLE journal_entries (id TEXT PRIMARY KEY, "thing" TEXT NOT NULL, "day" TEXT NOT NULL, "prompt" TEXT, "text" TEXT NOT NULL, "updated_at" TEXT NOT NULL);`);
+      state.storage.sql.exec("INSERT INTO journal_entries VALUES ('old', 'alcohol', '2026-12-01', NULL, 'dozed before the mark', 'x');");
+    });
+    const p = await ready();
+    await p.turnOn();
+    expect((await p.search("tired")).ids).toEqual([]);
+    expect(sent.flatMap((s) => s.text)).not.toContain("dozed before the mark");
   });
   it("a query that trips the safety floor is never sent", async () => {
     const p = await ready();

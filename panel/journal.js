@@ -9,9 +9,11 @@ export const PAGE = 10;
 export const NOTE_NOT_STORED = "BasalMind does not store what you keep here. It is kept in your own pod, in your own Cloudflare account.";
 export const NOTE_SECURE = "You are in charge of keeping your Cloudflare account and your devices secure.";
 export const NOTE_SEARCH = "Search looks for your words, other forms of them and a few related words, on this device. It gives no advice.";      // DRAFT
-export const NOTE_SEARCH_SMART = "Search looks for your words on this device. With Smarter search on, the AI model in your own Cloudflare account also reads your entries and what you type, to find matches by meaning. It gives no advice.";
+export const NOTE_SEARCH_SMART = "Search looks for your words on this device. With Smarter search on, the AI model in your own Cloudflare account also reads what you type and the entries you marked, to find matches by meaning. It gives no advice.";
 export const SMART_LABEL = "Smarter search";
-export const SMART_ON = "Also finds entries by meaning, using the AI in your Cloudflare account.";
+export const MARK_LABEL = "Let my own AI read this entry";
+export const MARK_SHORT = "AI";      // the small mark on a card
+export const SMART_ON = "Also finds marked entries by meaning, using the AI in your Cloudflare account.";
 export const SMART_DOWN = "Smarter search is not available right now. Showing word matches.";
 export const ALWAYS = "If you are having an emergency, call 911.";
 export const VOICE_TIP = "Tip: tap the microphone on your keyboard to talk instead of type.";      // DRAFT
@@ -112,7 +114,8 @@ export function makeJournal(d) {
         list.replaceChild(next, item);
         next.firstChild.focus();
       } },
-      el("span", { class: "main", text: it.day + " - " + String(it.thing).replace(/_/g, " ") }), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
+      el("span", { class: "main" }, it.day + " - " + String(it.thing).replace(/_/g, " "),
+        it.ai_may_read ? el("span", { class: "journal-mark", title: "Your own AI may read this entry", "aria-label": "Your own AI may read this entry", text: MARK_SHORT }) : null), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
     if (!open) return el("div", { class: "item journal-item" }, head);
     return el("div", { class: "item journal-item" }, head,
       promptText(it.prompt) ? el("div", { class: "journal-note", text: promptText(it.prompt) }) : null,

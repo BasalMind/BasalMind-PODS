@@ -25,6 +25,11 @@ const flagged = (text) => {
 };
 
 export function ensureSmart(sql) {
+  if (!rows(sql, `PRAGMA table_info(journal_entries);`).some((c) => c.name === "ai_may_read")) {
+    sql(`ALTER TABLE journal_entries ADD COLUMN ai_may_read INTEGER NOT NULL DEFAULT 0 CHECK (ai_may_read IN (0, 1));`);
+  }
+  // THE read point for any model (Smarter search now, own-AI chat later): only what the person marked. Nothing here reads an entry's words otherwise.
+  sql(`CREATE VIEW IF NOT EXISTS ai_readable_passages AS SELECT id AS entry_id, text, day, thing FROM journal_entries WHERE ai_may_read = 1;`);
   sql(`CREATE TABLE IF NOT EXISTS journal_smart (id INTEGER PRIMARY KEY CHECK (id = 1), ack_version TEXT NOT NULL, on_at INTEGER NOT NULL) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS journal_vectors (item_id TEXT PRIMARY KEY, hash TEXT NOT NULL, vec BLOB NOT NULL) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS journal_smart_use (day TEXT PRIMARY KEY, chars INTEGER NOT NULL) STRICT;`);
@@ -94,7 +99,7 @@ export async function fillVectors(sql, env) {
   if (!available(env) || !isOn(sql)) return true;
   const have = new Map(rows(sql, `SELECT item_id, hash FROM journal_vectors;`).map((r) => [r.item_id, r.hash]));
   const todo = [];
-  for (const e of rows(sql, `SELECT id, text FROM journal_entries ORDER BY rowid DESC;`)) {
+  for (const e of rows(sql, `SELECT entry_id AS id, text FROM ai_readable_passages ORDER BY day DESC;`)) {
     if (todo.length >= MAX_PER_CALL) break;
     const hash = await sha256Hex(e.text);
     if (have.get(e.id) !== hash) todo.push({ id: e.id, text: e.text, hash });
@@ -116,7 +121,7 @@ export async function fillVectors(sql, env) {
     // no await from here to the writes: switched off, deleted or edited meanwhile means nothing is kept for it
     if (!isOn(sql)) return true;
     batch.forEach((b, i) => {
-      if (rows(sql, `SELECT text FROM journal_entries WHERE id = ?;`, b.id)[0]?.text !== b.text) return;
+      if (rows(sql, `SELECT text FROM ai_readable_passages WHERE entry_id = ?;`, b.id)[0]?.text !== b.text) return;      // edited, deleted or switched to no
       sql(`INSERT INTO journal_vectors (item_id, hash, vec) VALUES (?, ?, ?) ON CONFLICT (item_id) DO UPDATE SET hash = excluded.hash, vec = excluded.vec;`,
         b.id, b.hash, blobOf(vectors[i]));
     });
@@ -139,7 +144,7 @@ export async function smartSearch(sql, env, body) {
     return { ids: [], stopped: true };
   }
   if (!isOn(sql)) return { ids: [], stopped: false };
-  const ids = rows(sql, `SELECT v.item_id, v.vec FROM journal_vectors v JOIN journal_entries e ON e.id = v.item_id;`)
+  const ids = rows(sql, `SELECT v.item_id, v.vec FROM journal_vectors v JOIN ai_readable_passages e ON e.entry_id = v.item_id;`)
     .map((r) => ({ id: r.item_id, score: dot(q, new Float32Array(r.vec)) }))
     .filter((r) => r.score >= MIN_SCORE)
     .sort((a, b) => b.score - a.score)
