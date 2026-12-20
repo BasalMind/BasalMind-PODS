@@ -17,7 +17,9 @@
 //   - Undo is a superseding op (facet_undo) and only undoes a receipt whose ops
 //     are still the latest for each item, within UNDO_WINDOW_MS;
 //   - after that window every stored value copy used for Undo (ops value_json,
-//     prior values, leave-out word) is purged: removed items do not linger.
+//     prior values, leave-out word) is purged: removed items do not linger. An
+//     alarm does it on time even if nobody opens the pod again, and "forget"
+//     drops an item's copies at once when the person asks.
 import { DurableObject } from "cloudflare:workers";
 import { PANEL_FACETS } from "../schema/dist/bundle.js";
 import { opSchema } from "../schema/lib.js";
@@ -25,11 +27,16 @@ import { canonicalJson } from "../schema/canonical.js";
 import { facet as health } from "../schema/facets/health.js";
 import { facet as money } from "../schema/facets/money.js";
 import { facet as memoir } from "../schema/facets/memoir.js";
+import { facet as journal } from "../schema/facets/journal.js";
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
 export const MAX_OPS_PER_RECEIPT = 20;
+const ALARM_RETRY_MS = 60 * 60 * 1000;
+export const PURGE_SLACK_MS = 1000;      // purge() keeps a copy exactly as old as the window, so the alarm fires just after it
 
-const DEFS = { health, money, memoir };
+const DEFS = { health, money, memoir, journal };
+// Facets a person can empty in one step (with a fresh passkey tap, src/index.js).
+export const ERASABLE_FACETS = ["journal"];
 const OP_SCHEMAS = Object.fromEntries(
   Object.keys(PANEL_FACETS).map((name) => [name, opSchema(DEFS[name])]),
 );
@@ -72,7 +79,7 @@ export class FacetStore extends DurableObject {
   // The only RPC entry (PodRoot.facetCall). Errors come back as data so their
   // status survives the RPC boundary.
   async call(method, facet, body) {
-    if (!["read", "apply", "undo"].includes(method)) return { __error: "bad_method", status: 400 };
+    if (!["read", "apply", "undo", "erase", "forget"].includes(method)) return { __error: "bad_method", status: 400 };
     try {
       return await this[method](facet, body);
     } catch (e) {
@@ -102,8 +109,54 @@ export class FacetStore extends DurableObject {
     this.sql(`CREATE TABLE IF NOT EXISTS facet_op_prior (
       op_id TEXT PRIMARY KEY, prior_json TEXT, at INTEGER NOT NULL
     ) STRICT;`);
+    this.sql(`CREATE TABLE IF NOT EXISTS facet_self (name TEXT PRIMARY KEY) STRICT;`);      // alarm() has no arguments: it reads its own facet here
+    this.sql(`INSERT OR IGNORE INTO facet_self (name) VALUES (?);`, facet);
     this.facetName = facet;
     return def;
+  }
+
+  // The Undo copy's time limit holds with nobody around: one alarm, at the oldest copy's end.
+  async arm(facet) {
+    if ((await this.ctx.storage.getAlarm()) !== null) return;
+    const ops = this.rows(`SELECT min(at) AS at FROM ${facet}_ops WHERE value_json IS NOT NULL;`)[0]?.at;      // ISO text here, ms below
+    const prior = this.rows(`SELECT min(at) AS at FROM facet_op_prior;`)[0]?.at;
+    const oldest = [ops ? Date.parse(ops) : null, prior ?? null].filter((v) => v !== null);
+    if (oldest.length) await this.ctx.storage.setAlarm(Math.min(...oldest) + UNDO_WINDOW_MS + PURGE_SLACK_MS);
+  }
+
+  // An alarm lost to an error is set again here (an hour on), and by any later read or write.
+  async alarm() {
+    let done = false;
+    try {
+      const self = this.rows(`SELECT name FROM facet_self;`)[0];
+      if (self) {
+        this.ensure(self.name);
+        this.purge(self.name);
+        await this.arm(self.name);
+      }
+      done = true;
+    } finally {
+      if (!done) await this.ctx.storage.setAlarm(Date.now() + ALARM_RETRY_MS);
+    }
+  }
+
+  // body: { receipt_id } -> { ok }. "Delete now": every copy kept for Undo of the items that write touched goes at once (an entry's text also sits
+  // in the op that first added it), and no receipt for them can be undone.
+  async forget(facet, body) {
+    this.ensure(facet);
+    const target = body?.receipt_id;
+    if (typeof target !== "string" || !/^[0-9a-f-]{36}$/.test(target)) throw new FacetError(400, "bad_receipt_id");
+    const items = this.rows(`SELECT DISTINCT list, item_id FROM ${facet}_ops WHERE receipt_id = ?;`, target);
+    if (!items.length) throw new FacetError(404, "no_such_receipt");
+    this.ctx.storage.transactionSync(() => {
+      for (const { list, item_id } of items) {
+        this.sql(`UPDATE ${facet}_ops SET value_json = NULL WHERE list = ? AND item_id = ?;`, list, item_id);
+        this.sql(`DELETE FROM facet_op_prior WHERE op_id IN (SELECT op_id FROM ${facet}_ops WHERE list = ? AND item_id = ?);`, list, item_id);
+        this.sql(`UPDATE facet_receipts SET leave_out_text = NULL, purged = 1, ops_hash = ''
+          WHERE receipt_id IN (SELECT receipt_id FROM ${facet}_ops WHERE list = ? AND item_id = ?);`, list, item_id);
+      }
+    });
+    return { ok: true };
   }
 
   listNames(def) {
@@ -120,6 +173,7 @@ export class FacetStore extends DurableObject {
     this.sql(`UPDATE ${facet}_ops SET value_json = NULL WHERE value_json IS NOT NULL AND at < ?;`, new Date(cut).toISOString());
     this.sql(`DELETE FROM facet_op_prior WHERE at < ?;`, cut);
     this.sql(`UPDATE facet_receipts SET leave_out_text = NULL, purged = 1 WHERE purged = 0 AND at < ?;`, cut);
+    this.sql(`UPDATE facet_receipts SET ops_hash = '' WHERE purged = 1 AND ops_hash <> '';`);      // a hash of the words goes with them
     this.sql(`UPDATE facet_receipts SET leave_out_text = NULL WHERE leave_out_text IS NOT NULL;`);      // release 1: a word an older panel's tick kept is dropped
   }
 
@@ -139,6 +193,7 @@ export class FacetStore extends DurableObject {
         return item;
       });
     }
+    await this.arm(facet);      // a lost alarm comes back the next time the pod is read
     const cut = Date.now() - UNDO_WINDOW_MS;
     const undoable = this.rows(
       `SELECT receipt_id, at FROM facet_receipts r WHERE kind = 'write' AND at >= ? AND purged = 0
@@ -182,7 +237,8 @@ export class FacetStore extends DurableObject {
     const opsHash = await sha256Hex(canonicalJson({ ops, leave_out: false }));      // the same hash a pre-release-1 write without the tick had
     const existing = this.rows(`SELECT * FROM facet_receipts WHERE receipt_id = ?;`, receiptId)[0];
     if (existing) {
-      if (existing.kind !== "write" || existing.ops_hash !== opsHash) throw new FacetError(409, "receipt_conflict");
+      if (existing.kind !== "write" || (existing.ops_hash !== "" && existing.ops_hash !== opsHash)) throw new FacetError(409, "receipt_conflict");
+      await this.arm(facet);
       return { receipt_id: receiptId, op_ids: JSON.parse(existing.op_ids) };
     }
     const now = Date.now();
@@ -206,7 +262,23 @@ export class FacetStore extends DurableObject {
       this.sql(`INSERT INTO facet_receipts (receipt_id, kind, ops_hash, undoes, op_ids, leave_out_text, at) VALUES (?, 'write', ?, NULL, ?, ?, ?);`,
         receiptId, opsHash, JSON.stringify(opIds), null, now);
     });
+    await this.arm(facet);
     return { receipt_id: receiptId, op_ids: opIds };
+  }
+
+  // Delete all (cutback-journal-1): every entry AND every copy kept for Undo goes in one transaction. Nothing here can be undone by the panel
+  // (Cloudflare's own point-in-time recovery may still hold it for up to 30 days; BasalMind's acknowledgment says so).
+  async erase(facet) {
+    const def = this.ensure(facet);
+    if (!ERASABLE_FACETS.includes(facet)) throw new FacetError(400, "erase_not_allowed");
+    this.ctx.storage.transactionSync(() => {
+      for (const list of this.listNames(def)) this.sql(`DELETE FROM ${this.table(facet, list)};`);
+      this.sql(`DELETE FROM ${facet}_ops;`);
+      this.sql(`DELETE FROM facet_op_prior;`);
+      this.sql(`DELETE FROM facet_receipts;`);
+    });
+    await this.ctx.storage.deleteAlarm();
+    return { ok: true };
   }
 
   // facet_undo: a superseding op per original op, newest first.

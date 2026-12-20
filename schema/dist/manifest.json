@@ -33,8 +33,19 @@
       "json_schema_file": "memoir.schema.json",
       "sqlite_file": "memoir.sqlite.sql",
       "sha256": "bbe52ead4aad528e927c57dbdd9419f4f21cea8cc81f15b2b858548a7bd5b451"
+    },
+    {
+      "name": "journal",
+      "version": 1,
+      "status": "stable",
+      "deployable": true,
+      "category": "hipaa_adjacent",
+      "home": "customer_pod",
+      "json_schema_file": "journal.schema.json",
+      "sqlite_file": "journal.sqlite.sql",
+      "sha256": "1f36bd43a26eec2aa5d307c633774931879baf379ab25d033a31287bd8ce7e14"
     }
   ],
-  "spec_cid": "bafkreicga3llt47btn6xejvipoo3tenxpgqics2jr3mfedh7dajne6huyi",
+  "spec_cid": "bafkreidr6fba4qudd2e4v5kwnn4fuk7qwdcjmumibczz7wmbz7gv3twhhm",
   "signature": null
 }

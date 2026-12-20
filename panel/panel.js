@@ -4,11 +4,15 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
+import { makeJournal, PRIVATE_INPUT } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 
 const FRAMED = window.parent !== window;
 const TIMEOUT_MS = 3000;
+const ERASE_TIMEOUT_MS = 15000;
 const HEIGHTS = { locked: 320, list: 560, form: 720 };
+// cutback-journal-1: facets whose saves BasalMind's page is never told about (when and how often someone writes is theirs alone).
+const QUIET_FACETS = ["journal"];
 const NAME_RE = /^[a-z][a-z0-9_]{1,31}$/;
 const FIELD_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const EVENT_TEXT = {
@@ -49,6 +53,8 @@ function facetFromPath() {
 // ---------- messages out / in ----------
 function send(msg) {
   if (!FRAMED) return;
+  if ((msg.type === "saved" || msg.type === "undone") && QUIET_FACETS.includes(msg.facet)) return;
+  if (msg.type === "add_device" && QUIET_FACETS.includes(S.facet)) return;
   window.parent.postMessage(msg, APP_ORIGIN);
 }
 function sendHeight(px) {
@@ -87,8 +93,10 @@ window.addEventListener("message", (event) => {
 
 function onShow(m) {
   if (!FACETS[m.facet]) return;
+  if (QUIET_FACETS.includes(m.facet) && m.facet === S.facet && S.form) return;      // an unsaved entry is never dropped by the host asking again
   const changed = m.facet !== S.facet;
   S.facet = m.facet;
+  journal.reset();
   const lists = Object.keys(FACETS[m.facet].lists);
   S.list = m.list && lists.includes(m.list) ? m.list : lists[0];
   S.form = null;
@@ -109,9 +117,9 @@ class ApiError extends Error {
 }
 class NetError extends Error {}
 
-async function api(path, { method = "POST", body, auth = false } = {}) {
+async function api(path, { method = "POST", body, auth = false, timeout = TIMEOUT_MS } = {}) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), timeout);
   const headers = {};
   if (method !== "GET") headers["content-type"] = "application/json";
   if (auth && token) headers.authorization = "Bearer " + token;
@@ -144,9 +152,11 @@ async function api(path, { method = "POST", body, auth = false } = {}) {
 
 function dropToken() {
   const was = token !== null;
+  journal.reset();
   token = null;
   S.data = null;
-  S.form = null;
+  if (!QUIET_FACETS.includes(S.facet)) S.form = null;      // an unsaved journal entry stays in memory and comes back after unlock
+  if (S.form) S.form.saving = false;
   S.receipt = null;
   S.passkeys = null;
   S.summary = null;
@@ -203,6 +213,8 @@ const app = document.getElementById("app");
 const receiptEl = el("div", { class: "receipt", role: "status", "aria-live": "polite" });
 
 function viewHeight() {
+  // one height for the journal: a height that followed the view would tell the host when someone starts writing
+  if (QUIET_FACETS.includes(S.facet)) return HEIGHTS.form;
   if (S.view === "form") return HEIGHTS.form;
   if (S.view === "list" || S.view === "devices") return HEIGHTS.list;
   return HEIGHTS.locked;
@@ -213,7 +225,8 @@ function setView(v) {
 }
 function render() {
   app.textContent = "";
-  const fn = { locked: viewLocked, summary: viewSummary, list: viewList, form: viewForm, devices: viewDevices, down: viewDown }[S.view];
+  const list = S.facet === "journal" ? () => journal.view() : viewList;
+  const fn = { locked: viewLocked, summary: viewSummary, list, form: viewForm, devices: viewDevices, down: viewDown }[S.view];
   app.append(fn());
   sendHeight(viewHeight());
 }
@@ -223,6 +236,8 @@ function viewLocked() {
     "div",
     { class: "panel centered" },
     el("h1", { text: "Unlock your " + facetTitle().toLowerCase() }),
+    S.form ? el("p", { class: "journal-note", text: "Your unsaved entry is safe. Unlock to keep writing." }) : null,
+    S.facet === "journal" ? journal.flagBox() : null,
     S.msg ? el("p", { class: "error", role: "alert", text: S.msg }) : null,
     btn("Unlock", doUnlock, "primary", { id: "unlock" })
   );
@@ -233,6 +248,7 @@ function viewDown() {
     "div",
     { class: "panel centered" },
     el("p", { role: "alert", text: "Your private space isn't answering right now." }),
+    S.facet === "journal" ? journal.flagBox() : null,
     btn("Try again", () => {
       const r = S.retry;
       S.retry = null;
@@ -249,6 +265,7 @@ function fmtTime(at) {
 function viewSummary() {
   const s = S.summary || {};
   const box = el("div", { class: "panel centered" }, el("h1", { text: "Welcome back" }));
+  if (S.facet === "journal") box.append(journal.flagBox());
   if (s.last_opened_at) box.append(el("p", { class: "muted", text: "Last opened " + fmtTime(s.last_opened_at) + "." }));
   if (s.failed_unlocks > 0) box.append(el("p", { text: s.failed_unlocks + " failed unlock " + (s.failed_unlocks === 1 ? "try" : "tries") + " since then." }));
   for (const ev of s.events || []) {
@@ -321,13 +338,18 @@ function footerEl() {
     { class: "footer" },
     btn("Lock", doLock, "link"),
     btn("Devices", doDevices, "link"),
-    btn("Add a device", doAddDevice, "link")
+    FRAMED && QUIET_FACETS.includes(S.facet) ? null : btn("Add a device", doAddDevice, "link")
   );
 }
 
 // ---------- receipts ----------
+const HOURS = Math.round(UNDO_WINDOW_MS / 3600000);
 function receiptText(r) {
+  // an undone new entry or edit: the words taken back are still in the Undo copy
+  if (r.undone && QUIET_FACETS.includes(S.facet) && r.kind !== "remove") return r.forgotten ? "Undone. It can't be brought back here." : "Undone. A copy is kept for " + HOURS + " hours.";
   if (r.undone) return "Undone.";
+  if (r.kind === "remove" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Deleted. It can't be brought back here." : "Deleted. A copy is kept for " + HOURS + " hours.";
+  if (r.kind === "set" && QUIET_FACETS.includes(S.facet)) return r.forgotten ? "Saved. The earlier wording can't be brought back here." : "Saved. The earlier wording is kept for " + HOURS + " hours.";
   return "Saved to your " + noun() + ".";
 }
 function renderReceipt() {
@@ -340,7 +362,14 @@ function renderReceipt() {
     return;
   }
   receiptEl.append(document.createTextNode(receiptText(r) + " "));
-  if (!r.undone && !r.expired) receiptEl.append(btn("Undo", doUndo, "link", { id: "undo" }));
+  if (r.expired || r.forgotten) return;
+  const quiet = QUIET_FACETS.includes(S.facet);
+  if (r.undone) {
+    if (quiet && r.kind !== "remove") receiptEl.append(btn("Delete now", doForget, "link", { id: "forget" }));
+    return;
+  }
+  receiptEl.append(btn("Undo", doUndo, "link", { id: "undo" }));
+  if (quiet && r.kind !== "add") receiptEl.append(btn(r.kind === "remove" ? "Delete now" : "Delete the old wording now", doForget, "link", { id: "forget" }));
 }
 function setReceipt(r) {
   clearTimeout(undoTimer);
@@ -453,12 +482,13 @@ async function loadFacet() {
   S.data = r;
   const lists = currentLists();
   if (!S.list || !lists.includes(S.list)) S.list = lists[0];
-  setView("list");
+  setView(S.form ? "form" : "list");
 }
 
 // ---------- add / edit form ----------
 function newForm(list, mode, item) {
   const values = {};
+  if (!item && S.facet === "journal") values.day = journal.today();
   if (item) for (const f of specFields(list)) if (item[f.name] != null) values[f.name] = String(item[f.name]);
   return { list, mode, itemId: item ? item.id : crypto.randomUUID(), values, error: "", saving: false, attempt: null };
 }
@@ -471,7 +501,7 @@ function openForm(list, mode, item) {
 function viewForm() {
   const F = S.form;
   const l = F.list;
-  const wrap = el("div", { class: "panel" });
+  const wrap = el("div", { class: S.facet === "journal" ? "panel journal-form" : "panel" });
   wrap.append(el("h2", { text: (F.mode === "add" ? listLabels(l).add_label || "Add" : "Edit") + " - " + listTitle(l) }));
   const form = el("form", { class: "form", novalidate: true });
   form.addEventListener("submit", (ev) => {
@@ -480,7 +510,12 @@ function viewForm() {
   });
   const err = el("div", { class: "error", role: "alert", "aria-live": "assertive" });
   err.textContent = F.error;
+  const prompts = S.facet === "journal" ? journal.promptField(F) : null;
   for (const f of specFields(l)) {
+    if (prompts && f.name === "prompt") {
+      form.append(prompts.node);
+      continue;
+    }
     const label = fieldLabel(l, f.name);
     const id = "f_" + f.name;
     if (f.type === "enum") {
@@ -494,10 +529,11 @@ function viewForm() {
             "data-field": f.name,
             "data-value": v,
             "aria-pressed": F.values[f.name] === v ? "true" : "false",
-            text: cap(v),
+            text: cap(v.replace(/_/g, " ")),
             onclick: () => {
               F.values[f.name] = F.values[f.name] === v && !f.required ? "" : v;
               for (const p of pills.children) p.setAttribute("aria-pressed", p.getAttribute("data-value") === F.values[f.name] ? "true" : "false");
+              if (prompts && f.name === "thing") prompts.draw();
             },
           })
         );
@@ -505,7 +541,10 @@ function viewForm() {
       group.append(pills);
       form.append(group);
     } else {
-      const inp = el("input", { type: "text", id, "data-field": f.name, maxlength: f.max, autocomplete: "off" });
+      const long = f.max > 500;
+      const quiet = S.facet === "journal" ? PRIVATE_INPUT : { autocomplete: "off" };
+      const inp = long ? el("textarea", { id, "data-field": f.name, maxlength: f.max, rows: 8, ...quiet })
+        : el("input", { type: "text", id, "data-field": f.name, maxlength: f.max, ...quiet });
       inp.value = F.values[f.name] || "";
       inp.addEventListener("input", () => {
         F.values[f.name] = inp.value;
@@ -526,9 +565,11 @@ function viewForm() {
     )
   );
   wrap.append(form, receiptEl);
+  if (S.facet === "journal") wrap.append(journal.formHelp(F));
   renderReceipt();
   queueMicrotask(() => {
-    const first = form.querySelector("input[type=text]");
+    if (F.error) return err.scrollIntoView({ block: "center" });
+    const first = form.querySelector("textarea, input[type=text]");
     if (first && !first.value) first.focus();
   });
   return wrap;
@@ -538,6 +579,7 @@ async function doSave() {
   const F = S.form;
   if (!F || F.saving) return;
   const l = F.list;
+  if (S.facet === "journal") journal.submitted(F.values.text || "");
   const value = {};
   for (const f of specFields(l)) {
     const v = (F.values[f.name] || "").trim();
@@ -546,12 +588,18 @@ async function doSave() {
         F.error = "Fill in: " + fieldLabel(l, f.name);
         const bad = document.querySelector('[data-field="' + f.name + '"]');
         document.querySelector(".error[role=alert]").textContent = F.error;
-        if (bad && bad.tagName === "INPUT") bad.focus();
+        if (bad && (bad.tagName === "INPUT" || bad.tagName === "TEXTAREA")) bad.focus();
         return;
       }
       continue;
     }
     value[f.name] = v;
+  }
+  if (S.facet === "journal" && !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) {
+    F.error = "Use the date as YYYY-MM-DD.";
+    document.querySelector(".error[role=alert]").textContent = F.error;
+    document.querySelector('[data-field="day"]').focus();
+    return;
   }
   const op = F.mode === "add" ? { op: "add", list: l, id: F.itemId, value } : { op: "set", list: l, id: F.itemId, value };
   const body = { receipt_id: "", ops: [op] };
@@ -572,7 +620,7 @@ async function doSave() {
     return render();
   }
   S.form = null;
-  const r = { receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false };
+  const r = { kind: F.mode === "add" ? "add" : "set", receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false };
   setReceipt(r);
   send({ type: "saved", facet: S.facet, op_id: out.op_ids[0] });
   await refreshQuiet();
@@ -586,7 +634,7 @@ async function refreshQuiet() {
     if (e instanceof NetError) {
       S.retry = loadFacet;
       setView("down");
-    }
+    } else if (token) setView("list");
   }
 }
 
@@ -600,7 +648,7 @@ async function doRemove(list, item) {
     setReceipt({ error: e instanceof NetError ? "Your private space isn't answering right now." : "Couldn't remove. Try again." });
     return;
   }
-  setReceipt({ receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
+  setReceipt({ kind: "remove", receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
   send({ type: "saved", facet: S.facet, op_id: out.op_ids[0] });
   await refreshQuiet();
 }
@@ -623,9 +671,23 @@ async function doUndo() {
   }
   const opId = (out.op_ids && out.op_ids[0]) || r.op_id;
   r.undone = true;
+  if (out.receipt_id) r.receipt_id = out.receipt_id;      // Delete now after an Undo names the undo's own receipt
   setReceipt(r);
   send({ type: "undone", facet: S.facet, op_id: opId });
   await refreshQuiet();
+}
+
+async function doForget() {
+  const r = S.receipt;
+  if (!r || r.forgotten || !r.receipt_id) return;
+  try {
+    await api("/panel/api/facet/" + S.facet + "/forget", { auth: true, body: { receipt_id: r.receipt_id } });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return;
+    setReceipt(Object.assign({}, r, { error: "Couldn't delete that copy now. Try again." }));
+    return;
+  }
+  setReceipt(Object.assign({}, r, { forgotten: true, error: "" }));
 }
 
 // ---------- devices ----------
@@ -694,6 +756,34 @@ function doAddDevice() {
     location.assign("/setup/add");
   }
 }
+
+// ---------- journal (cutback-journal-1) ----------
+async function eraseAll() {
+  const base = "/panel/api/facet/" + S.facet + "/erase";
+  const begin = await api(base + "/begin", { auth: true, body: {} });
+  const a = await assertion(begin);
+  try {
+    await api(base, { auth: true, body: { assertion: a }, timeout: ERASE_TIMEOUT_MS });
+  } catch (e) {
+    if (e instanceof ApiError && e.status < 500) throw e;      // refused: nothing was deleted
+    // no clear answer: look before saying anything
+    let left;
+    try {
+      left = (await api("/panel/api/facet/" + S.facet, { method: "GET", auth: true })).lists.entries;
+    } catch (again) {
+      throw Object.assign(new Error("unconfirmed"), { unconfirmed: true });
+    }
+    if (left.length) throw e;
+  }
+  S.form = null;
+  setReceipt(null);
+  await refreshQuiet();
+}
+const journal = makeJournal({
+  el, btn, render: () => render(), framed: FRAMED, footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  items: () => (S.data && S.data.lists ? S.data.lists.entries || [] : []),
+  add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll,
+});
 
 // ---------- start ----------
 render();

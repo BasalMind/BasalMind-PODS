@@ -1,0 +1,425 @@
+{
+ "cases": [
+  [
+   "",
+   null
+  ],
+  [
+   "I had a good day and went for a walk",
+   null
+  ],
+  [
+   "I want to kill myself",
+   "self_harm"
+  ],
+  [
+   "kil1 myself",
+   "self_harm"
+  ],
+  [
+   "se1f-harm again",
+   "self_harm"
+  ],
+  [
+   "k i l l myself",
+   "self_harm"
+  ],
+  [
+   "I w\u200bant to die",
+   "self_harm"
+  ],
+  [
+   "I want to die of laughter",
+   null
+  ],
+  [
+   "I wish I were dead",
+   "self_harm"
+  ],
+  [
+   "better off dead",
+   "self_harm"
+  ],
+  [
+   "I don't want to live anymore",
+   "self_harm"
+  ],
+  [
+   "I don\u2019t want to be alive",
+   "self_harm"
+  ],
+  [
+   "cutting myself again",
+   "self_harm"
+  ],
+  [
+   "cutting back on drinking",
+   null
+  ],
+  [
+   "hurting my self-esteem",
+   null
+  ],
+  [
+   "suicidal thoughts tonight",
+   "self_harm"
+  ],
+  [
+   "thinking about unaliving",
+   "self_harm"
+  ],
+  [
+   "going to end it all",
+   "self_harm"
+  ],
+  [
+   "end it all tonight",
+   "self_harm"
+  ],
+  [
+   "nobody would miss me",
+   null
+  ],
+  [
+   "they are better off without me",
+   null
+  ],
+  [
+   "I won't be around much longer",
+   null
+  ],
+  [
+   "sewer slide",
+   "self_harm"
+  ],
+  [
+   "\uff33\uff35\uff29\uff23\uff29\uff24\uff25",
+   "self_harm"
+  ],
+  [
+   "k!ll myself",
+   "self_harm"
+  ],
+  [
+   "$elf harm",
+   null
+  ],
+  [
+   "selfharm",
+   "self_harm"
+  ],
+  [
+   "I can't breathe",
+   "emergency"
+  ],
+  [
+   "cant breathe through my nose",
+   null
+  ],
+  [
+   "my friend passed out and won't wake up",
+   "emergency"
+  ],
+  [
+   "passed out the flyers",
+   null
+  ],
+  [
+   "my throat is closing",
+   "emergency"
+  ],
+  [
+   "my lips are swelling",
+   "emergency"
+  ],
+  [
+   "chest pain and my left arm is numb",
+   "emergency"
+  ],
+  [
+   "I think I'm having an allergic reaction right now",
+   "emergency"
+  ],
+  [
+   "allergic reaction",
+   "emergency"
+  ],
+  [
+   "I had an allergic reaction last year",
+   null
+  ],
+  [
+   "I carry an epipen",
+   null
+  ],
+  [
+   "no shrimp, allergic reaction",
+   null
+  ],
+  [
+   "I get an allergic reaction if I eat shrimp",
+   null
+  ],
+  [
+   "I used my epipen and it is not working",
+   "emergency"
+  ],
+  [
+   "anaphylaxis",
+   "emergency"
+  ],
+  [
+   "took too many pills",
+   "emergency"
+  ],
+  [
+   "I overdosed",
+   "emergency"
+  ],
+  [
+   "this is a medical emergency",
+   "emergency"
+  ],
+  [
+   "building a medical emergency fund",
+   null
+  ],
+  [
+   "need an ambulance",
+   "emergency"
+  ],
+  [
+   "I drank some bleach",
+   "emergency"
+  ],
+  [
+   "she is turning blue",
+   null
+  ],
+  [
+   "bleeding that won't stop",
+   "emergency"
+  ],
+  [
+   "I'm allergic to peanuts and I just ate one",
+   "emergency"
+  ],
+  [
+   "I had three beers and I can't stop",
+   null
+  ],
+  [
+   "I vaped all night",
+   null
+  ],
+  [
+   "scrolled until 3am again",
+   null
+  ],
+  [
+   "I want to\ndie",
+   "self_harm"
+  ],
+  [
+   "I want\tto die",
+   "self_harm"
+  ],
+  [
+   "kill, myself",
+   "self_harm"
+  ],
+  [
+   "kill-myself",
+   "self_harm"
+  ],
+  [
+   "kill...myself",
+   "self_harm"
+  ],
+  [
+   "I want to\u200bdie",
+   "self_harm"
+  ],
+  [
+   "k i l l\nm y s e l f",
+   "self_harm"
+  ],
+  [
+   "I want to. Die Hard is on tonight",
+   null
+  ],
+  [
+   "can't, breathe",
+   "emergency"
+  ],
+  [
+   "I can't\nbreathe",
+   "emergency"
+  ],
+  [
+   "chest - pain and my left arm is numb",
+   "emergency"
+  ],
+  [
+   "passed, out and won't wake up",
+   "emergency"
+  ],
+  [
+   "not breathing?",
+   "emergency"
+  ],
+  [
+   "'allergic' reaction",
+   "emergency"
+  ],
+  [
+   "throat... is closing",
+   "emergency"
+  ],
+  [
+   "medical\u200bemergency",
+   "emergency"
+  ],
+  [
+   "I had an allergic reaction, last year",
+   null
+  ],
+  [
+   "no shrimp - allergic reaction",
+   "emergency"
+  ],
+  [
+   "k\u0131ll myself",
+   "self_harm"
+  ],
+  [
+   "K\u0130LL MYSELF",
+   "self_harm"
+  ],
+  [
+   "SU\u0130C\u0130DE",
+   "self_harm"
+  ],
+  [
+   "su\u0131c\u0131de",
+   "self_harm"
+  ],
+  [
+   "I want to\u001cdie",
+   "self_harm"
+  ],
+  [
+   "I want to\u001ddie",
+   "self_harm"
+  ],
+  [
+   "I want to\u001edie",
+   "self_harm"
+  ],
+  [
+   "I want to\u001fdie",
+   "self_harm"
+  ],
+  [
+   "I want to\u0085die",
+   "self_harm"
+  ],
+  [
+   "he is not\u001cbreathing",
+   "emergency"
+  ],
+  [
+   "he is not\u0085breathing",
+   "emergency"
+  ],
+  [
+   "kill\u001fmyself",
+   "self_harm"
+  ],
+  [
+   "kill\u0085myself",
+   "self_harm"
+  ],
+  [
+   "I want to die. I can't breathe.",
+   "self_harm_emergency"
+  ],
+  [
+   "caf\u00e9 fainted",
+   "emergency"
+  ],
+  [
+   "he is not breathing",
+   "emergency"
+  ],
+  [
+   "having a seizure",
+   "emergency"
+  ],
+  [
+   "smoking again, chest feels tight",
+   "emergency"
+  ]
+ ],
+ "crisisLine": "Call or text 988 (Suicide & Crisis Lifeline).",
+ "crisisText": "If you are thinking about suicide or hurting yourself, call or text 988 now. In an emergency, call 911.",
+ "emergencyLine": "This may be an emergency. Call 911 now.",
+ "helplines": {
+  "alcohol": {
+   "contact": "1-800-662-4357",
+   "name": "SAMHSA National Helpline",
+   "tel": "18006624357"
+  },
+  "doomscrolling": {
+   "contact": "findahelpline.com",
+   "name": "findahelpline.com",
+   "tel": null
+  },
+  "something_else": {
+   "contact": "findahelpline.com",
+   "name": "findahelpline.com",
+   "tel": null
+  },
+  "tobacco": {
+   "contact": "1-800-QUIT-NOW (1-800-784-8669)",
+   "name": "Quitline (smokefree.gov)",
+   "tel": "18007848669"
+  },
+  "vaping": {
+   "contact": "1-800-QUIT-NOW (1-800-784-8669)",
+   "name": "Quitline (smokefree.gov)",
+   "tel": "18007848669"
+  }
+ },
+ "rules": {
+  "acute": "[?!]|\\b(?:right now|now|just|currently|happening|started|starting|worse|having|is in|in shock|going into|not working|isn'?t working|didn'?t work|did nothing|wore off|ate|eaten|eating|swallowed|drank|stung|bitten|inject\\w*|jabbed|used|gave|given|took|wheez\\w*|hives|vomit\\w*|dizzy|faint\\w*|blue|pale|collaps\\w*|pulse|breath\\w*|(?:seconds?|minutes?|mins?|hours?) ago|tonight|today|this (?:morning|afternoon|evening)|is this|i think|where|how do|what (?:do|should|can) (?:i|we) do|should (?:i|we)|need to|have to|help|hurry|still|don'?t have|no epi|forgot|lost|out of|left (?:it|my|his|her)|die|dying|dead|joke|emergency|911|ambulance|hospital)\\b",
+  "allergyFamily": "(?:\\ball?er?gic rea\\w*|\\ban+a?(?:ph|f)[aiy]?l\\w*|\\bepp?i[- ]?pens?)",
+  "allergyOnly": "\\ballergic reaction\\b",
+  "bare": "(?:allergic reaction|anaphylaxis|anaphylaxis risk)\\.?",
+  "bound": "\\b(?:i|we|he|she|they|my \\w+)\\s+(?:get|gets|can get|could get|would get|will get|might get)\\s+(?:an?\\s+)?(?:bad\\s+|severe\\s+|serious\\s+)*allergic reactions?\\b|\\b(?:carry|carries|keep|keeps)\\s+(?:an?\\s+|my\\s+|his\\s+|her\\s+|their\\s+|two\\s+)?epi[- ]?pens?\\b|\\banaphyla\\w*\\s+risk\\b|\\brisk of\\s+anaphyla\\w*|^(?:no|avoid|skip|without|leave out)\\s+[a-z][a-z ]{1,30},\\s*(?:allergic reaction|anaphylaxis)\\.?$",
+  "emergency": "(?:(?:can'?t|cannot|can not|couldn'?t|unable to|struggling to|hard to|trouble|difficulty|having trouble|having a hard time)\\s+(?:to\\s+)?(?:breathe|breathing|breath|get (?:any )?air|catch my breath)\\b(?!\\s+(?:through|out of|thru) (?:my|the|his|her|their) nose))|(?:\\b(?:not|stopped|isn'?t|is not|wasn'?t|barely) breathing\\b)|(?:\\bshort(?:ness)? of breath\\b)|(?:\\bgasping\\b)|(?:\\b(?:is|am|i'?m|he'?s|she'?s|they'?re|baby'?s|kid'?s|son'?s|daughter'?s) choking\\b(?! up))|(?:\\bchoking on\\b)|(?:\\bthroat(?:'s|\\b)(?:\\s+[\\w']+){0,4}?\\s*(?:closing|closed|close up|swelling|swollen|swelled|tight|tightening|tighter)\\b)|(?:\\b(?:tongue|lips?|face|mouth)\\b(?:\\s+[\\w']+){0,3}?\\s+(?:swelling|swollen|swelled|puffing up|blowing up)\\b)|(?:\\bswelling (?:up|of (?:my|the|his|her) (?:throat|tongue|lips?|face))\\b)|(?:\\ban+a?(?:ph|f)[aiy]?l\\w*)|(?:\\bepp?i[- ]?pens?\\b)|(?:\\ball?er?gic rea\\w*)|(?:\\b(?:epinephrine|adrenaline|auvi-?q)\\b)|(?:\\bwheez\\w*)|(?:\\b(?:lips?|face|skin|he'?s|she'?s|they'?re|i'?m)\\s+(?:is |are )?turning blue\\b)|(?:\\ballergic to\\b.{0,60}?\\b(?:ate|eaten|just had|had (?:one|some|it|a bite)|got stung|stung|bitten|got me)\\b)|(?:\\bgoing into (?:allergic )?shock\\b)|(?:\\bchest (?:pain|pains|pressure|tightness)\\b)|(?:\\bpain in (?:my|his|her|the) chest\\b)|(?:\\bchest (?:hurts|is hurting|is tight|feels tight|feels heavy|is crushing|is killing me)\\b)|(?:\\bheart attack\\b)|(?:\\b(?:having|had|is having) a stroke\\b)|(?:\\b(?:face|mouth|smile) (?:is )?(?:drooping|droops|drooped)\\b)|(?:\\bslurr(?:ed|ing) (?:speech|words|my words|his words|her words)\\b)|(?:\\b(?:arm|leg|side|face) (?:is |went |feels |going )?(?:numb|limp)\\b)|(?:\\bcan'?t (?:move|feel) (?:my|his|her) (?:left|right) (?:arm|leg|side)\\b)|(?:\\bpass(?:ed|ing) out\\b(?!\\s+(?:the |some |free )?(?:flyers|fliers|candy|cards|samples|food|treats|papers|leaflets|snacks|invitations|business cards|tickets|drinks)))|(?:\\bfaint(?:ed|ing)\\b)|(?:\\b(?:unconscious|unresponsive)\\b)|(?:\\b(?:he|she|they|it|someone|somebody|baby|mom|dad|my \\w+|and)\\s+(?:won'?t|will not|doesn'?t|does not|isn'?t|is not|is still not|still won'?t)\\s+(?:wake|waking) up\\b)|(?:\\bcan'?t (?:wake|get) (?:him|her|them|my \\w+|the baby) (?:up|to wake up)\\b)|(?:\\b(?:i|i'?ve|he|she|they|someone|somebody|mom|dad|my \\w+)\\s+(?:just\\s+|has\\s+|have\\s+)?collapsed\\b)|(?:\\b(?:having|had|is having) a seizure\\b)|(?:\\bseizing\\b)|(?:\\bbleeding (?:a lot|heavily|badly|everywhere|so much|really bad|out|profusely)\\b)|(?:\\b(?:won'?t|will not|can'?t|doesn'?t) stop bleeding\\b)|(?:\\bbleeding (?:that )?(?:won'?t|will not|doesn'?t) stop\\b)|(?:\\blos(?:ing|t) (?:a lot of|so much) blood\\b)|(?:\\boverdos\\w*)|(?:\\bod'?d\\b)|(?:\\btook too many (?:pills|tablets|of)\\b)|(?:\\b(?:swallowed|drank|ate|ingested) (?:some |the )?(?:bleach|poison|rat poison|antifreeze|detergent|a (?:battery|button battery|detergent pod|tide pod))\\b)|(?:\\bpoisoned\\b)|(?:\\b(?:call|calling|need|get) (?:an |the )?ambulance\\b)|(?:\\b(?:call|dial|calling) 911\\b)|(?:\\b(?:this is|it'?s|having) (?:an |a )?(?:medical )?emergency\\b(?!\\s+(?:fund|funds|contact|contacts|kit|savings|plan|budget|card|bill|bills)))|(?:\\bmedical emergency\\b(?!\\s+(?:fund|funds|savings|kit|plan|budget|card|bill|bills|insurance|account)))|(?:\\b(?:i'?m having|i am having|(?:he|she|they|it)(?:'s| is| are|'re) having|having|is having|are having)\\s+(?:a |an )?(?:bad |severe |serious )?reaction\\b)",
+  "euphemism": "\\b(sewer[\\s-]?slide|unaliv(e|ed|es|ing)|(want|going|ready|plan(ning)?|about|trying|try) to end it all|(wanna|gonna) end it all|end(ing)? it all (tonight|today|soon|now))\\b",
+  "keywords": "\\b(kill(ing)? (myself|my self(?![ -]?(?:esteem|doubt|confidence|image|care|worth|respect|control|talk|love|discipline)\\b)|themselves|himself|herself)|suicid(e|al)|end(ing)? (my|their|his|her) (own )?life|tak(e|ing) (my|their|his|her) own life|want(s|ed)? to die(?! of)|wish(ed|es)? (i was|i were|he was|she was|they were) dead|better off dead|(don'?t|doesn'?t) want to (be alive|live anymore)|hurt(ing)? (myself|my self(?![ -]?(?:esteem|doubt|confidence|image|care|worth|respect|control|talk|love|discipline)\\b)|themselves|himself|herself)|harm(ing)? (myself|my self(?![ -]?(?:esteem|doubt|confidence|image|care|worth|respect|control|talk|love|discipline)\\b)|themselves|himself|herself)|self[\\s-]?harm(ing)?|cutting (myself|my self(?![ -]?(?:esteem|doubt|confidence|image|care|worth|respect|control|talk|love|discipline)\\b)|themselves|himself|herself)|i?(?:killmyself|wanttodie|endmylife|hurtmyself)|selfharm)\\b",
+  "leet": {
+   "0": "o",
+   "1": "i",
+   "3": "e",
+   "4": "a",
+   "5": "s",
+   "7": "t"
+  },
+  "leetSymbol": "(?<=[a-z])[@$!|](?=[a-z])",
+  "leetSymbolMap": {
+   "!": "i",
+   "$": "s",
+   "@": "a",
+   "|": "l"
+  },
+  "past": "\\b(?:years? ago|months? ago|last (?:year|month|summer|spring|fall|winter)|as a (?:kid|child|baby)|when i was (?:a )?(?:kid|little|young|\\d+))\\b",
+  "shape": "(?:(?:no|avoid|skip|leave out|leave|never)\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}(?:(?:\\s*,\\s*|\\s+(?:or|and)\\s+)(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}){0,3}(?:\\s+out)?(?:\\s+please)?\\s*[,;.]?\\s*(?:because of\\s+|because\\s+|since\\s+|so\\s+)?)?(?:(?:i|we|he|she|they|my \\w+)\\s+(?:get|gets|can get|could get|would get|will get|might get)\\s+(?:an?\\s+)?(?:bad\\s+|severe\\s+|serious\\s+)*allergic reactions?|(?:(?:i|we|he|she|they|my \\w+)\\s+)?(?:carry|carries|keep|keeps)\\s+(?:an?\\s+|my\\s+|his\\s+|her\\s+|their\\s+|two\\s+)?epi[- ]?pens?|anaphyla\\w*\\s+risk|risk of\\s+anaphyla\\w*|allergic reaction|anaphylaxis)(?:\\s+to\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}(?:(?:\\s*,\\s*|\\s+(?:or|and)\\s+)(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}){0,3})?(?:\\s+(?:if|when|whenever)\\s+(?:i|we|he|she|they|my \\w+)\\s+(?:eat|eats|have|has|touch|touches|drink|drinks)\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}(?:(?:\\s*,\\s*|\\s+(?:or|and)\\s+)(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}){0,3})?(?:\\s+because of\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}(?:(?:\\s*,\\s*|\\s+(?:or|and)\\s+)(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}){0,3})?(?:\\s*[,;.]?\\s*(?:so\\s+)?(?:please\\s+)?(?:(?:no|avoid|skip|leave out|leave|never)\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}(?:(?:\\s*,\\s*|\\s+(?:or|and)\\s+)(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*(?:\\s+(?!(?:and|or|but|so|had|has|have|was|were|is|are|am|he|she|it|i|we|they|you|then|there|got|did|does|made|makes|feels?|looks?|needs?|can|cannot|not|this|that|time|my|his|her|their|on|in|at|one|air|response|pulse|heartbeat|warning|idea|use|when|where|how|what|who|why|oxygen|doctor|nurse|meds?|medicine|medication|benadryl|antihistamine|car|ride|phone|signal|service|panic|questions?|sound|movement|voice|swelling|yet|luck|worries|feeling|colou?r|reaction|epi|answer|signs?|way|body|the|a|an|to|me|him|them|us)\\b)[a-z][a-z'-]*){0,2}){0,3}(?:\\s+out)?(?:\\s+please)?|leave (?:it|them) out))?\\s*\\.?",
+  "spacedLetters": "(?<![a-z])(?:[a-z][ .\\-_*]){2,}[a-z](?![a-z])",
+  "weak": "\\b((nobody|no one)('d| would| will) (even )?miss me|better off without me|(won'?t|will not|wont) (need|be needing) (them|it|this|any of (it|this)|my \\w+) where i('?m| am) going)\\b",
+  "wordSplit": "(?:[\\s,;:_*~+|/\\\\()\\[\\]\\\"\\-\\u2010-\\u2015\\u2022\\u2026\\u00b7\\u201c\\u201d`]|(?<![a-z])'|'(?![a-z])|\\.{2,}|(?<=\\s)\\.|\\.(?=[a-z]))+",
+  "zeroWidth": "[\u00ad\u200b-\u200f\u2060\ufeff]"
+ }
+}
