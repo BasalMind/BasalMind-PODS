@@ -8,13 +8,22 @@ export const PAGE = 10;
 export const NOTE_NOT_STORED = "BasalMind does not store what you keep here. It is kept in your own pod, in your own Cloudflare account.";
 export const NOTE_SECURE = "You are in charge of keeping your Cloudflare account and your devices secure.";
 export const NOTE_SEARCH = "Search looks for your words on this device. It does not interpret them or give advice.";
-export const ALWAYS = "Emergency: call 911.";
+export const ALWAYS = "If you are having an emergency, call 911.";
+export const VOICE_TIP = "Tip: tap the microphone on your keyboard to talk instead of type.";      // DRAFT
+export const VOICE_WHO = "Voice typing is done by your phone's maker (Apple or Google).";      // DRAFT, counsel list
+export const COUNT_FROM = 500;      // "characters left" shows from here to the end
 export const SEARCH_MAX = 500;
 export const NOT_DELETED = "Nothing was deleted. Try again.";
 export const DELETE_UNSURE = "We couldn't confirm whether your entries were deleted. Open your journal again to check.";
 // A journal entry is for its writer only: no browser or add-on spelling service is offered the words (an enhanced spell check sends them out).
 export const PRIVATE_INPUT = { autocomplete: "off", spellcheck: "false", autocorrect: "off", autocapitalize: "off", writingsuggestions: "false", "data-gramm": "false", "data-gramm_editor": "false" };
 const DELETE_ALL_ASK = "Delete every journal entry? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days.";
+
+// The card shows the first line only (CSS cuts it at two lines); the whole entry opens on a tap.
+export function preview(text) {
+  const lines = String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return (lines[0] || "") + (lines.length > 1 ? " ..." : "");
+}
 
 const fold = (s) => String(s || "").normalize("NFKC").toLowerCase();
 
@@ -58,7 +67,8 @@ export function makeJournal(d) {
   const { el, btn } = d;
   let built = null;
   const safety = () => built || (built = buildSafety(SAFETY_DATA));
-  let query = "", shown = PAGE, savedFlag = null, searchFlag = null, asking = false, error = "";
+  let query = "", shown = PAGE, savedFlag = null, searchFlag = null, asking = false, error = "", about = false;
+  const opened = new Set();
 
   const helpBox = (kind) => kind ? el("div", { class: "journal-help", role: "alert" }, ...safety().lines(kind).map((t) => el("p", { text: t }))) : null;
   function fillFlag(slot) {
@@ -79,10 +89,20 @@ export function makeJournal(d) {
   const footLine = (things) => el("p", { class: "journal-note", "data-role": "journal-helpline", text: footText(things) });
 
   function entryEl(it) {
-    const about = String(it.thing).replace(/_/g, " ");
-    return el("div", { class: "item" },
-      el("div", { class: "text" }, el("div", { class: "main", text: it.day + " - " + about }), promptText(it.prompt) ? el("div", { class: "journal-note", text: promptText(it.prompt) }) : null,
-        el("div", { class: "journal-text", text: it.text })),
+    const open = opened.has(it.id);
+    const head = el("button", { type: "button", class: "journal-card", "data-id": it.id, "aria-expanded": open ? "true" : "false",
+      onclick: () => {
+        const item = head.parentNode, list = item.parentNode;
+        if (opened.has(it.id)) opened.delete(it.id); else opened.add(it.id);
+        const next = entryEl(it);
+        list.replaceChild(next, item);
+        next.firstChild.focus();
+      } },
+      el("span", { class: "main", text: it.day + " - " + String(it.thing).replace(/_/g, " ") }), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
+    if (!open) return el("div", { class: "item journal-item" }, head);
+    return el("div", { class: "item journal-item" }, head,
+      promptText(it.prompt) ? el("div", { class: "journal-note", text: promptText(it.prompt) }) : null,
+      el("div", { class: "journal-text", text: it.text }),
       el("div", { class: "actions" },
         btn("Edit", () => d.edit(it), "", { "aria-label": "Edit the entry of " + it.day }),
         btn("Delete", () => d.remove(it), "", { "aria-label": "Delete the entry of " + it.day })));
@@ -122,7 +142,7 @@ export function makeJournal(d) {
   function view() {
     const list = el("div", { class: "list-area" }), more = el("div", { class: "row" });
     const found = drawList(list, more);
-    const search = el("input", { type: "text", id: "journal-search", class: "journal-search", maxlength: SEARCH_MAX, ...PRIVATE_INPUT, "aria-label": "Search my entries", placeholder: "Search my entries" });
+    const search = el("input", { type: "text", id: "journal-search", class: "journal-search", maxlength: SEARCH_MAX, ...PRIVATE_INPUT, "aria-label": "Search your journal", placeholder: "Search your journal" });
     search.value = query;
     const helpSlot = flagBox();
     const thingsOf = (rows) => [...new Set(rows.slice(0, shown).map((it) => it.thing))];
@@ -142,36 +162,42 @@ export function makeJournal(d) {
           d.framed ? null : btn("Download my journal", () => download(exportText(d.items()), "text/plain", "my-journal.txt"), "link", { id: "download" }),
           d.framed ? null : btn("Download everything (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
           btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
+    const notes = el("div", { class: "journal-about" },
+      el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: NOTE_SEARCH }),
+      d.framed ? el("p", { class: "journal-note", text: "To download your entries, open your pod in its own tab." }) : null);
+    notes.hidden = !about;
+    const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this journal", title: "About this journal", "aria-expanded": about ? "true" : "false",
+      onclick: () => { about = !about; notes.hidden = !about; info.setAttribute("aria-expanded", about ? "true" : "false"); } }, el("span", { class: "i-info", "aria-hidden": "true", text: "i" }));
     return el("div", { class: "panel journal" },
-      d.receipt(),
-      el("div", { class: "row" }, btn("Write an entry", d.add, "primary", { id: "add" })),
-      search, el("p", { class: "journal-note", text: NOTE_SEARCH }), helpSlot,
-      list, more, tools,
-      el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }),
-      d.framed ? el("p", { class: "journal-note", text: "To download your entries, open your pod in its own tab." }) : null,
-      d.footer(), foot);
+      el("div", { class: "journal-bar" }, btn("Write an entry", d.add, "primary", { id: "add" }), info, d.footer()),
+      notes, d.receipt(),
+      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search),
+      el("div", { class: "journal-scroll" }, list, more, tools),
+      foot);
   }
 
   // The write form's question picker: "Free writing" or one of the thing's fixed questions. Redrawn when the thing changes.
   function promptField(F) {
     const box = el("div", { class: "field journal-prompts", role: "group", "aria-label": "A question to start from" });
+    const summary = el("summary", {});
+    const fold = el("details", { class: "journal-q" }, summary, box);
     const draw = () => {
       box.textContent = "";
       const foot = document.querySelector('[data-role="journal-helpline"]');      // the thing's own helpline follows the pick
       if (foot) foot.textContent = footText(F.values.thing ? [F.values.thing] : []);
       const list = PROMPTS[F.values.thing] || [];
       if (!list.some(([id]) => id === F.values.prompt)) F.values.prompt = "";
-      box.append(el("span", { class: "lbl", text: "A question to start from (optional)" }));
+      summary.textContent = promptText(F.values.prompt) || "A question to start from (optional)";
       if (!list.length) return box.append(el("p", { class: "journal-note", text: "Pick what this is about to see questions." }));
       const pills = el("div", { class: "pills" });
       for (const [id, text] of [["", "Free writing"], ...list]) {
         pills.append(el("button", { type: "button", class: "pill", "data-field": "prompt", "data-value": id, "aria-pressed": F.values.prompt === id ? "true" : "false", text,
-          onclick: () => { F.values.prompt = id; draw(); box.querySelector('[data-value="' + id + '"]').focus(); } }));
+          onclick: () => { F.values.prompt = id; draw(); fold.open = false; summary.focus(); } }));
       }
       box.append(pills);
     };
     draw();
-    return { node: box, draw };
+    return { node: fold, draw };
   }
 
   return {
@@ -184,9 +210,9 @@ export function makeJournal(d) {
       for (const slot of document.querySelectorAll('[data-role="journal-flag"]')) fillFlag(slot);
     },
     flagBox,
-    formHelp(form) { return el("div", null, flagBox(), footLine(form.values.thing ? [form.values.thing] : [])); },
+    formFoot(form) { return footLine(form.values.thing ? [form.values.thing] : []); },
     // What the last save raised stays until the next save or delete all.
-    reset() { query = ""; shown = PAGE; searchFlag = null; asking = false; error = ""; },
+    reset() { query = ""; shown = PAGE; searchFlag = null; asking = false; error = ""; about = false; opened.clear(); },
     today() { const n = new Date(); return n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0"); },
   };
 }

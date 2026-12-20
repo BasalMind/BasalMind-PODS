@@ -43,9 +43,9 @@
       "home": "customer_pod",
       "json_schema_file": "journal.schema.json",
       "sqlite_file": "journal.sqlite.sql",
-      "sha256": "1f36bd43a26eec2aa5d307c633774931879baf379ab25d033a31287bd8ce7e14"
+      "sha256": "150e33e6a05f275beabc3becf266bf1148c831b4bb64bae8cbc2190be4d7b8fc"
     }
   ],
-  "spec_cid": "bafkreidr6fba4qudd2e4v5kwnn4fuk7qwdcjmumibczz7wmbz7gv3twhhm",
+  "spec_cid": "bafkreifrbz5rtvvzcou6sgb3qgewryogg6slcdgtetzgw6q2z5p6pqhige",
   "signature": null
 }
