@@ -8,7 +8,8 @@ import { sha256Hex } from "./encoding.js";
 
 export const MODEL = "@cf/baai/bge-m3";
 export const DAILY_CHARS = 1_000_000;      // per UTC day, this pod only: at most about 1,100 of the 10,000 free daily neurons
-export const MIN_SCORE = 0.45;      // NOT TUNED against the real model yet
+export const MIN_SCORE = 0.50;      // set from one bge-m3 run on made-up entries, 2026-12-20: right answers scored 0.48-0.73, wrong ones up to 0.60
+export const MARGIN = 0.08;         // and nothing this far under the best match
 export const TOP = 5;
 export const MAX_PER_CALL = 100;      // entries embedded in one go; the rest the next time
 const BATCH_CHARS = 30_000;
@@ -164,9 +165,11 @@ export async function smartSearch(sql, env, body) {
     return { ids: [], stopped: true };
   }
   if (!isOn(sql)) return { ids: [], stopped: false };
-  const ids = rows(sql, `SELECT v.item_id, v.vec FROM journal_vectors v JOIN ai_readable_passages e ON e.entry_id = v.item_id;`)
-    .map((r) => ({ id: r.item_id, score: dot(q, new Float32Array(r.vec)) }))
-    .filter((r) => r.score >= MIN_SCORE)
+  const scored = rows(sql, `SELECT v.item_id, v.vec FROM journal_vectors v JOIN ai_readable_passages e ON e.entry_id = v.item_id;`)
+    .map((r) => ({ id: r.item_id, score: dot(q, new Float32Array(r.vec)) }));
+  const floor = scored.reduce((best, r) => Math.max(best, r.score - MARGIN), MIN_SCORE);
+  const ids = scored
+    .filter((r) => r.score >= floor)
     .sort((a, b) => b.score - a.score)
     .slice(0, TOP)
     .map((r) => r.id);
