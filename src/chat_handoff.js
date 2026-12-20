@@ -16,7 +16,8 @@ const textOrNull = (v) => v === null || v === undefined || typeof v === "string"
 // The bundle (what BasalMind tells the model besides the message) is a JSON TEXT inside the signed document, named by its sha256. BasalMind sends the text only when
 // the page says the pod does not hold that one yet; the hash is signed every time, so a stored copy is used only while BasalMind still means exactly it.
 // Only the known fields are read. A newer BasalMind may add others; this pod cannot be updated, so it ignores them instead of going silent.
-const SAMPLING_KEYS = ["repetition_penalty", "frequency_penalty", "presence_penalty"];
+// Cloudflare allows 0..2 for each. repetition_penalty multiplies (1 = none, under 1 rewards repeats), so it is held to 1..2; the other two add (0 = none).
+const SAMPLING_RANGE = { repetition_penalty: [1, 2], frequency_penalty: [0, 2], presence_penalty: [0, 2] };
 
 function readBundle(text) {
   const b = JSON.parse(text);
@@ -27,8 +28,8 @@ function readBundle(text) {
   const rate = b.neurons_per_m;      // what Cloudflare counts per million tokens of this model: signed, because a claimed pod cannot be updated
   if (!isObject(rate) || ![rate.input, rate.output].every((v) => Number.isSafeInteger(v) && v > 0 && v <= 10_000_000)) return null;
   const effort = ["low", "medium"].includes(b.reasoning_effort) ? b.reasoning_effort : null;
-  const sampling = {};      // repeat penalties, tuned by BasalMind without a pod update; a field this pod does not know, or a value out of Cloudflare's 0..2, is left out
-  if (isObject(b.sampling)) for (const k of SAMPLING_KEYS) if (typeof b.sampling[k] === "number" && b.sampling[k] >= 0 && b.sampling[k] <= 2) sampling[k] = b.sampling[k];
+  const sampling = {};      // repeat penalties, tuned by BasalMind without a pod update; a field this pod does not know, or a value out of its range, is left out
+  if (isObject(b.sampling)) for (const [k, [lo, hi]] of Object.entries(SAMPLING_RANGE)) if (Number.isFinite(b.sampling[k]) && b.sampling[k] >= lo && b.sampling[k] <= hi) sampling[k] = b.sampling[k];
   return { system: b.system, capabilities: b.capabilities, name: b.name ?? null, memory: b.memory ?? null, leaveOut: b.leave_out, model: b.model,
     maxTokens: Math.min(b.max_tokens, MAX_TOKENS), thinkingOff: b.thinking_off === true, reasoningEffort: effort, sampling, neurons: { input: rate.input, output: rate.output } };
 }

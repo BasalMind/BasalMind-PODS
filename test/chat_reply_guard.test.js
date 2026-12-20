@@ -5,7 +5,8 @@ import { guardReply, LOOP_TIMES, LOOP_WORDS } from "../src/chat_reply_guard.js";
 describe("the reply guard", () => {
   it("passes an ordinary answer unchanged, including one that tells the person where to do it", () => {
     for (const t of ["Try a short walk after dinner. You wrote on Tuesday that it helped.", "Open Meals to add it to your shopping list.", "I can't add things to your list. Open Meals to add it.",
-      "You added a walk to your plan last week, and you wrote that it helped.", "You sent it to your sister.", "Your shopping list is in Meals.", "Yes.\nYes.\nYes."]) {
+      "You added a walk to your plan last week, and you wrote that it helped.", "You sent it to your sister.", "Your shopping list is in Meals.", "Yes.\nYes.\nYes.",
+      "It\u2019s hard when your brain won\u2019t shut off."]) {
       expect(guardReply(t)).toEqual({ ok: true, text: t });
     }
   });

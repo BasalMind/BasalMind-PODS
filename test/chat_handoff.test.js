@@ -27,8 +27,10 @@ describe("chat handoff", () => {
     expect(JSON.stringify(got.bundle)).not.toContain("something_new");
   });
   it("the repeat penalties core signs are read; other names and values outside 0..2 are dropped", async () => {
-    const got = await verify(await signed(doc({ bundle: bundle({ sampling: { frequency_penalty: 0.3, presence_penalty: 2.5, temperature: 2 } }) })));
-    expect(got.bundle.sampling).toEqual({ frequency_penalty: 0.3 });
+    const got = await verify(await signed(doc({ bundle: bundle({ sampling: { frequency_penalty: 0.3, presence_penalty: 2.5, temperature: 2, repetition_penalty: 0.5 } }) })));
+    expect(got.bundle.sampling).toEqual({ frequency_penalty: 0.3 });      // a repetition_penalty under 1 would reward repeats
+    const ok = await verify(await signed(doc({ bundle: bundle({ sampling: { repetition_penalty: 1.1, presence_penalty: 0 } }) })));
+    expect(ok.bundle.sampling).toEqual({ repetition_penalty: 1.1, presence_penalty: 0 });
   });
   it("a turn exactly as BasalMind core builds and signs it is accepted", async () => {
     const h = core.handoff;

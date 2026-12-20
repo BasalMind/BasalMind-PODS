@@ -96,7 +96,7 @@ describe("a chat turn", () => {
     expect((await turn("add milk")).text).toBe("Open Meals to add it.");
   });
   it("the repeat penalties BasalMind signs reach the model; anything else in that field does not", async () => {
-    bundle.sampling = { frequency_penalty: 0.3, repetition_penalty: 7, top_k: 1 };
+    bundle.sampling = { frequency_penalty: 0.3, repetition_penalty: 0.9, top_k: 1 };
     try { await turn("hello"); } finally { delete bundle.sampling; }
     expect(sent.at(-1)[1]).toMatchObject({ frequency_penalty: 0.3 });
     expect(sent.at(-1)[1]).not.toHaveProperty("repetition_penalty");

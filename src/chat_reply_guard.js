@@ -20,9 +20,10 @@ const norm = (s) => s.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^a
 
 // -> { ok: true, text } | { ok: false, why: "empty" | "repeat" | "action" }
 export function guardReply(text) {
-  const plain = String(text ?? "").replace(/[\u2018\u2019]/g, "'");
+  const plain = String(text ?? "");      // shown as written; only the checks see straightened quotes
   if (!plain.trim()) return { ok: false, why: "empty" };
-  if (CLAIMS.some((re) => re.test(plain))) return { ok: false, why: "action" };
+  const straight = plain.replace(/[\u2018\u2019]/g, "'");
+  if (CLAIMS.some((re) => re.test(straight))) return { ok: false, why: "action" };
   const seen = new Set();
   const lines = plain.split("\n").map((line) => {
     const parts = line.match(/[^.!?]+(?:[.!?]+|$)\s*/g) || [line];
