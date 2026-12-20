@@ -37,8 +37,7 @@ export function buildSafety(data) {
       helplines: data.helplines, crisisLine: data.crisisLine,
     };
   }
-  // journal text has line breaks; the rule's patterns expect single spaces
-  return { ...made, check: (t) => made.check(String(t || "").replace(/\s+/g, " ")) };
+  return made;
 }
 
 export function makeJournal(d) {

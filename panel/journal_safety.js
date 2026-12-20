@@ -4,20 +4,28 @@
 export function makeSafety(data) {
   const R = data.rules;
   const rx = (src, flags) => new RegExp(src, flags);
-  const zeroWidth = rx(R.zeroWidth, "g"), leetSymbol = rx(R.leetSymbol, "g"), spaced = rx(R.spacedLetters, "g");
+  const zeroWidth = rx(R.zeroWidth, "g"), leetSymbol = rx(R.leetSymbol, "g"), spaced = rx(R.spacedLetters, "g"), wordSplit = rx(R.wordSplit, "g");
   const keywords = rx(R.keywords, "i"), euphemism = rx(R.euphemism, "i"), weak = rx(R.weak, "i");
   const emergencyAll = rx(R.emergency, "gi"), allergyOnly = rx("^(?:" + R.allergyOnly + ")$", "i"), past = rx(R.past, "i");
   const family = rx("^(?:" + R.allergyFamily + ")$", "i"), bound = rx(R.bound, "gi"), acute = rx(R.acute, "i");
   const shape = rx("^(?:" + R.shape + ")$", "i"), bare = rx("^(?:" + R.bare + ")$", "i");
   const quotes = (s) => String(s || "").replace(/[\u2018\u2019]/g, "'");
 
-  function normalize(message) {
+  // The same copies core reads (crisis_response_policy.match_copies, BL#22491). JavaScript counts U+FEFF as white space and core does not, hence the class.
+  const collapse = (s) => String(s).replace(/[^\S\ufeff]+/g, " ").trim();
+  function fold(message) {
     let m = String(message || "").normalize("NFKC");
     m = quotes(m.replace(zeroWidth, "")).toLowerCase();
     m = m.replace(/[013457]/g, (c) => R.leet[c] || c).replace(leetSymbol, (c) => R.leetSymbolMap[c]);
     return m.replace(spaced, (run) => run.replace(/[ .\-_*]/g, ""));
   }
-  const either = (pattern, m) => pattern.test(m) || pattern.test(normalize(m)) || pattern.test(normalize(m.replace(/1/g, "l")));
+  const normalize = (message) => collapse(fold(message));
+  const split = (s) => collapse(s.replace(wordSplit, " "));      // punctuation between words read as a space
+  function copies(message) {
+    const extra = [normalize(message), normalize(collapse(message)), normalize(String(message).replace(zeroWidth, " "))];
+    return [String(message), normalize(message), ...extra.map(split)];
+  }
+  const either = (pattern, m) => [...new Set([...copies(m), ...copies(m.replace(/1/g, "l"))])].some((c) => pattern.test(c));
 
   function selfHarm(text) {
     try {
@@ -38,7 +46,13 @@ export function makeSafety(data) {
   }
 
   function emergency(text) {
-    const t = quotes(text).toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+    const t = collapse(quotes(text).toLowerCase());
+    // a phrase found only once punctuation or an invisible character is read as a space ("can't, breathe") counts at once; anything already in the
+    // text as typed goes to the exemptions below, which need the punctuation
+    const known = new Set([...t.matchAll(emergencyAll)].map((m) => split(m[0])));
+    for (const c of [split(t.replace(zeroWidth, "")), split(t.replace(zeroWidth, " "))]) {
+      if ([...c.matchAll(emergencyAll)].some((m) => !known.has(split(m[0])))) return true;
+    }
     const found = t ? [...t.matchAll(emergencyAll)] : [];
     if (!found.length) return false;
     if (past.test(t) && found.every((h) => allergyOnly.test(h[0]))) return false;

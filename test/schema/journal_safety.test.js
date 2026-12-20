@@ -11,7 +11,7 @@ const core = JSON.parse(raw);
 
 describe("journal safety floor", () => {
   it("the vectors file is the one core exported, and the shipped rules are that file", () => {
-    expect(createHash("sha256").update(raw).digest("hex")).toBe("5c3a6a358c372bf7d91c6f7ef82a963f4537ea26356f458e0093050e5dd243bc");
+    expect(createHash("sha256").update(raw).digest("hex")).toBe("3c6ba99998781b97c4b2a6cf31fc6e732426917b8b58b18fa54b65ab4bfc2013");
     const { cases, ...data } = core;
     expect(SAFETY_DATA).toEqual(data);
   });
