@@ -7,6 +7,7 @@
 //   5 the marks are read once more            switched off while the model was thinking = no reply
 // What is kept: the message, the reply and the ids of every entry the reply could have drawn on, also through earlier replies. A reply goes as soon as one of
 // them is un-marked, edited or deleted (reconcile). Nothing here is sent to BasalMind or written to a log.
+import { guardReply } from "./chat_reply_guard.js";
 import { ensureTurns, heldBundle, keepBundle, takeTurn, verifyHandoff } from "./chat_handoff.js";
 import { ensureRules, loadRules, PINNED, acceptRules } from "./chat_rules.js";
 import { makeChatFloor } from "./chat_floor.js";
@@ -168,6 +169,10 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   settleNeurons(sql, day, reserved, turn.bundle.neurons, answer.usage);
   const verdict = floor.checkReply(answer.text, turn.message);
   if (!verdict.ok) return end(verdict.kind === "crisis" ? { status: "safety", lines: floor.lines("self_harm") } : { status: "blocked", line: floor.blockedLine }, answer.usage, verdict.why);
+
+  const shaped = guardReply(answer.text);      // a loop, or "added" with no tool: BasalMind's own chat answers instead
+  if (!shaped.ok) return end({ status: "unavailable" }, answer.usage, shaped.why);
+  answer = { ...answer, text: shaped.text };
 
   if (sources.size) {
     const marked = await markedNow(facet).catch(() => new Set());

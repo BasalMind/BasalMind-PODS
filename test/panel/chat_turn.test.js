@@ -85,6 +85,23 @@ describe("a chat turn", () => {
     expect(all).toContain('"outcome":"blocked"');
     expect(all).not.toMatch(/purple|who can help/);
   });
+  it("a reply that loops or says it did something gives 'unavailable' (BasalMind answers), keeps nothing, and logs only the reason word", async () => {
+    for (const [r, why] of [["It is saved.", "action"], [Array(5).fill("one two three four five six seven eight").join(" and "), "repeat"]]) {
+      reply = r;
+      expect(await turn("add milk")).toEqual({ status: "unavailable" });
+      expect((await inRoot((sql) => [...sql("SELECT why FROM chat_turn_stats ORDER BY seq DESC LIMIT 1;")]))[0].why).toBe(why);
+    }
+    expect(await log()).toEqual([]);
+    reply = "Open Meals to add it. Open Meals to add it.";
+    expect((await turn("add milk")).text).toBe("Open Meals to add it.");
+  });
+  it("the repeat penalties BasalMind signs reach the model; anything else in that field does not", async () => {
+    bundle.sampling = { frequency_penalty: 0.3, repetition_penalty: 7, top_k: 1 };
+    try { await turn("hello"); } finally { delete bundle.sampling; }
+    expect(sent.at(-1)[1]).toMatchObject({ frequency_penalty: 0.3 });
+    expect(sent.at(-1)[1]).not.toHaveProperty("repetition_penalty");
+    expect(sent.at(-1)[1]).not.toHaveProperty("top_k");
+  });
   it("a model that fails or never answers gives 'unavailable' and keeps nothing", async () => {
     reply = new Error("prompt was: secret");
     expect(await turn("hello")).toEqual({ status: "unavailable" });

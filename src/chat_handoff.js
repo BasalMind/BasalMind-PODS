@@ -16,6 +16,8 @@ const textOrNull = (v) => v === null || v === undefined || typeof v === "string"
 // The bundle (what BasalMind tells the model besides the message) is a JSON TEXT inside the signed document, named by its sha256. BasalMind sends the text only when
 // the page says the pod does not hold that one yet; the hash is signed every time, so a stored copy is used only while BasalMind still means exactly it.
 // Only the known fields are read. A newer BasalMind may add others; this pod cannot be updated, so it ignores them instead of going silent.
+const SAMPLING_KEYS = ["repetition_penalty", "frequency_penalty", "presence_penalty"];
+
 function readBundle(text) {
   const b = JSON.parse(text);
   if (!isObject(b) || typeof b.system !== "string" || !b.system.trim() || typeof b.capabilities !== "string" || b.adult !== true) return null;
@@ -25,8 +27,10 @@ function readBundle(text) {
   const rate = b.neurons_per_m;      // what Cloudflare counts per million tokens of this model: signed, because a claimed pod cannot be updated
   if (!isObject(rate) || ![rate.input, rate.output].every((v) => Number.isSafeInteger(v) && v > 0 && v <= 10_000_000)) return null;
   const effort = ["low", "medium"].includes(b.reasoning_effort) ? b.reasoning_effort : null;
+  const sampling = {};      // repeat penalties, tuned by BasalMind without a pod update; a field this pod does not know, or a value out of Cloudflare's 0..2, is left out
+  if (isObject(b.sampling)) for (const k of SAMPLING_KEYS) if (typeof b.sampling[k] === "number" && b.sampling[k] >= 0 && b.sampling[k] <= 2) sampling[k] = b.sampling[k];
   return { system: b.system, capabilities: b.capabilities, name: b.name ?? null, memory: b.memory ?? null, leaveOut: b.leave_out, model: b.model,
-    maxTokens: Math.min(b.max_tokens, MAX_TOKENS), thinkingOff: b.thinking_off === true, reasoningEffort: effort, neurons: { input: rate.input, output: rate.output } };
+    maxTokens: Math.min(b.max_tokens, MAX_TOKENS), thinkingOff: b.thinking_off === true, reasoningEffort: effort, sampling, neurons: { input: rate.input, output: rate.output } };
 }
 
 // held: { sha256, body } or null, the bundle this pod stored last.

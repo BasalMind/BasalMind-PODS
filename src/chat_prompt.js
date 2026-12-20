@@ -53,7 +53,7 @@ export function buildMessages({ bundle, turns = [], passages = [], message }) {
 export const newSessionId = () => "ses_" + crypto.randomUUID().replace(/-/g, "");
 
 export function runArgs(bundle, messages, sessionId) {
-  const input = { messages, max_tokens: bundle.maxTokens };
+  const input = { messages, max_tokens: bundle.maxTokens, ...(bundle.sampling || {}) };
   if (bundle.thinkingOff) input.chat_template_kwargs = { enable_thinking: false };
   if (bundle.reasoningEffort) input.reasoning_effort = bundle.reasoningEffort;
   return [bundle.model, input, { extraHeaders: { "x-session-affinity": sessionId } }];

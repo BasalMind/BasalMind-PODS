@@ -26,11 +26,15 @@ describe("chat handoff", () => {
     expect(got).toMatchObject({ turnId: "turn-00000001", message: "I slept badly", aiStatementDue: true, bundle: { leaveOut: ["Shellfish"], maxTokens: MAX_TOKENS, reasoningEffort: null } });
     expect(JSON.stringify(got.bundle)).not.toContain("something_new");
   });
+  it("the repeat penalties core signs are read; other names and values outside 0..2 are dropped", async () => {
+    const got = await verify(await signed(doc({ bundle: bundle({ sampling: { frequency_penalty: 0.3, presence_penalty: 2.5, temperature: 2 } }) })));
+    expect(got.bundle.sampling).toEqual({ frequency_penalty: 0.3 });
+  });
   it("a turn exactly as BasalMind core builds and signs it is accepted", async () => {
     const h = core.handoff;
     const key = encodeEd25519Multikey(Uint8Array.from(h.public_key.match(/../g), (x) => parseInt(x, 16)));
     const got = await verifyHandoff({ payload: h.payload, signature: h.signature }, { publicKeys: [key], origin: h.origin, now: h.now });
-    expect(got).toMatchObject({ message: h.message, bundleSha256: h.bundle_sha256, bundle: { name: h.name, leaveOut: ["Shellfish"] } });
+    expect(got).toMatchObject({ message: h.message, bundleSha256: h.bundle_sha256, bundle: { name: h.name, leaveOut: ["Shellfish"], sampling: { frequency_penalty: 0.3 } } });
   });
   it("without a sensible price the day's cap could not hold: refused", async () => {
     for (const bad of [undefined, null, {}, { input: 0, output: 1 }, { input: 1 }, { input: -5, output: 1 }, { input: 1.5, output: 1 }]) expect(await verify(await signed(doc({ bundle: bundle({ neurons_per_m: bad }) })))).toBeNull();
