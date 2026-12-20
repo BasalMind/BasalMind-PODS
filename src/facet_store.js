@@ -28,6 +28,7 @@ import { facet as health } from "../schema/facets/health.js";
 import { facet as money } from "../schema/facets/money.js";
 import { facet as memoir } from "../schema/facets/memoir.js";
 import { facet as journal } from "../schema/facets/journal.js";
+import { ensureSmart, dropVectors, smartState, setSmart, smartSearch, fillVectors } from "./journal_smart.js";
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
 export const MAX_OPS_PER_RECEIPT = 20;
@@ -79,7 +80,7 @@ export class FacetStore extends DurableObject {
   // The only RPC entry (PodRoot.facetCall). Errors come back as data so their
   // status survives the RPC boundary.
   async call(method, facet, body) {
-    if (!["read", "apply", "undo", "erase", "forget"].includes(method)) return { __error: "bad_method", status: 400 };
+    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch"].includes(method)) return { __error: "bad_method", status: 400 };
     try {
       return await this[method](facet, body);
     } catch (e) {
@@ -111,6 +112,7 @@ export class FacetStore extends DurableObject {
     ) STRICT;`);
     this.sql(`CREATE TABLE IF NOT EXISTS facet_self (name TEXT PRIMARY KEY) STRICT;`);      // alarm() has no arguments: it reads its own facet here
     this.sql(`INSERT OR IGNORE INTO facet_self (name) VALUES (?);`, facet);
+    if (facet === "journal") ensureSmart((q, ...b) => this.sql(q, ...b));
     this.facetName = facet;
     return def;
   }
@@ -155,8 +157,42 @@ export class FacetStore extends DurableObject {
         this.sql(`UPDATE facet_receipts SET leave_out_text = NULL, purged = 1, ops_hash = ''
           WHERE receipt_id IN (SELECT receipt_id FROM ${facet}_ops WHERE list = ? AND item_id = ?);`, list, item_id);
       }
+      this.dropSearchData(facet, items.map((i) => i.item_id));
     });
+    this.embedLater(facet);
     return { ok: true };
+  }
+
+  // Smarter search (src/journal_smart.js): the journal only.
+  smartSql(facet) {
+    this.ensure(facet);
+    if (facet !== "journal") throw new FacetError(404, "unknown_facet");
+    return (q, ...b) => this.sql(q, ...b);
+  }
+
+  smart(facet) {
+    return smartState(this.smartSql(facet), this.env);
+  }
+
+  setSmart(facet, body) {
+    const sql = this.smartSql(facet);
+    const out = setSmart(this.ctx, sql, this.env, body);
+    if (out.on) this.embedLater(facet);
+    return out;
+  }
+
+  smartSearch(facet, body) {
+    return smartSearch(this.smartSql(facet), this.env, body);
+  }
+
+  // After a change is committed, never before: a save does not wait on the model.
+  embedLater(facet) {
+    if (facet === "journal") this.ctx.waitUntil(fillVectors((q, ...b) => this.sql(q, ...b), this.env).catch(() => {}));
+  }
+
+  // Inside the caller's transaction: these entries' words are changing.
+  dropSearchData(facet, itemIds) {
+    if (facet === "journal") dropVectors((q, ...b) => this.sql(q, ...b), itemIds);
   }
 
   listNames(def) {
@@ -261,7 +297,9 @@ export class FacetStore extends DurableObject {
       });
       this.sql(`INSERT INTO facet_receipts (receipt_id, kind, ops_hash, undoes, op_ids, leave_out_text, at) VALUES (?, 'write', ?, NULL, ?, ?, ?);`,
         receiptId, opsHash, JSON.stringify(opIds), null, now);
+      this.dropSearchData(facet, ops.map((op) => op.id));
     });
+    this.embedLater(facet);
     await this.arm(facet);
     return { receipt_id: receiptId, op_ids: opIds };
   }
@@ -276,6 +314,7 @@ export class FacetStore extends DurableObject {
       this.sql(`DELETE FROM ${facet}_ops;`);
       this.sql(`DELETE FROM facet_op_prior;`);
       this.sql(`DELETE FROM facet_receipts;`);
+      if (facet === "journal") this.sql(`DELETE FROM journal_vectors;`);
     });
     await this.ctx.storage.deleteAlarm();
     return { ok: true };
@@ -317,7 +356,9 @@ export class FacetStore extends DurableObject {
       });
       this.sql(`INSERT INTO facet_receipts (receipt_id, kind, ops_hash, undoes, op_ids, leave_out_text, at) VALUES (?, 'undo', '', ?, ?, ?, ?);`,
         undoReceipt, target, JSON.stringify(opIds), null, now);
+      this.dropSearchData(facet, originals.map((o) => o.item_id));
     });
+    this.embedLater(facet);
     return { receipt_id: undoReceipt, undone: target, op_ids: opIds };
   }
 }

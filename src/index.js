@@ -66,6 +66,8 @@ const ROUTES = [
   { method: "GET", re: /^\/panel\/api\/passkeys$/, auth: "session", mode: "panel" },
   { method: "GET", re: new RegExp(`^/panel/api/facet/${FACET_SEG}$`), auth: "session", mode: "panel" },
   { method: "POST", re: new RegExp(`^/panel/api/facet/${FACET_SEG}/(ops|undo|forget|erase/begin|erase)$`), auth: "session", mode: "panel" },
+  { method: "GET", re: /^\/panel\/api\/facet\/journal\/smart$/, auth: "session", mode: "panel" },
+  { method: "POST", re: /^\/panel\/api\/facet\/journal\/(smart|search)$/, auth: "session", mode: "panel" },
 ];
 
 export function matchRoute(method, path) {
@@ -722,6 +724,10 @@ export class PodRoot extends DurableObject {
     app.post("/panel/api/facet/:facet/ops", sess(async (c, b) => this.facetCall("apply", facetOf(c), b)));
     app.post("/panel/api/facet/:facet/undo", sess(async (c, b) => this.facetCall("undo", facetOf(c), b)));
     app.post("/panel/api/facet/:facet/forget", sess(async (c, b) => this.facetCall("forget", facetOf(c), b)));
+    // Smarter search (src/journal_smart.js): the person's own Workers AI, off until they turn it on.
+    app.get("/panel/api/facet/journal/smart", sess(async () => this.facetCall("smart", "journal")));
+    app.post("/panel/api/facet/journal/smart", sess(async (c, b) => this.facetCall("setSmart", "journal", b)));
+    app.post("/panel/api/facet/journal/search", sess(async (c, b) => this.facetCall("smartSearch", "journal", b)));
     // Delete all: a FRESH passkey tap even while unlocked (the remove-device pattern), and only for a facet that offers it.
     const erasable = (c) => {
       const f = facetOf(c);
