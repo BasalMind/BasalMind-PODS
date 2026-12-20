@@ -9,6 +9,10 @@ export const PAGE = 10;
 export const NOTE_NOT_STORED = "BasalMind does not store what you keep here. It is kept in your own pod, in your own Cloudflare account.";
 export const NOTE_SECURE = "You are in charge of keeping your Cloudflare account and your devices secure.";
 export const NOTE_SEARCH = "Search looks for your words, other forms of them and a few related words, on this device. It gives no advice.";      // DRAFT
+export const NOTE_SEARCH_SMART = "Search looks for your words on this device. With Smarter search on, the AI model in your own Cloudflare account also reads your entries and what you type, to find matches by meaning. It gives no advice.";
+export const SMART_LABEL = "Smarter search";
+export const SMART_ON = "Also finds entries by meaning, using the AI in your Cloudflare account.";
+export const SMART_DOWN = "Smarter search is not available right now. Showing word matches.";
 export const ALWAYS = "If you are having an emergency, call 911.";
 export const VOICE_TIP = "Tip: tap the microphone on your keyboard to talk instead of type.";      // DRAFT
 export const VOICE_WHO = "Voice typing is done by your phone's maker (Apple or Google).";      // DRAFT, counsel list
@@ -118,12 +122,34 @@ export function makeJournal(d) {
         btn("Delete", () => d.remove(it), "", { "aria-label": "Delete the entry of " + it.day })));
   }
 
+  // Word matches first; with Smarter search on, the entries close in meaning to THIS query follow them.
+  function results() {
+    const found = searchEntries(d.items(), query);
+    const s = d.smart;
+    if (!s || !s.on || !query.trim() || s.q !== query.trim()) return found;
+    const seen = new Set(found.map((it) => it.id));
+    const byId = new Map(d.items().map((it) => [it.id, it]));
+    return found.concat(s.ids.filter((id) => !seen.has(id) && byId.has(id)).map((id) => byId.get(id)));
+  }
+
+  let redraw = () => {};
+
+  // The switch shows only where BasalMind's page can show the words and record the yes (the journal inside BasalMind).
+  function smartRow() {
+    const s = d.smart;
+    if (!s || !s.available || (!d.framed && !s.on)) return null;
+    if (!d.framed) return el("p", { class: "journal-note", text: "Smarter search is on. You can switch it off in your journal on BasalMind." });
+    const toggle = el("button", { type: "button", class: "pill", id: "smart", "aria-pressed": s.on ? "true" : "false", onclick: d.smartToggle }, SMART_LABEL + (s.on ? ": on" : ": off"));
+    return el("div", { class: "journal-smart" }, toggle, s.on ? el("span", { class: "journal-note", text: SMART_ON }) : null);
+  }
+
   function drawList(box, more) {
     box.textContent = "";
     more.textContent = "";
-    const found = searchEntries(d.items(), query);
+    const found = results();
     if (!d.items().length) box.append(el("div", { class: "empty", text: "Nothing here yet." }));
     else if (!found.length) box.append(el("div", { class: "empty", text: "No results match your search" }));
+    if (d.smart && d.smart.on && query.trim() && d.smart.stopped && d.smart.q === query.trim()) box.append(el("p", { class: "journal-note", role: "status", text: SMART_DOWN }));
     for (const it of found.slice(0, shown)) box.append(entryEl(it));
     if (found.length > shown) more.append(btn("Show more", () => { shown += PAGE; drawList(box, more); }, "", { id: "more" }));
     return found;
@@ -166,8 +192,10 @@ export function makeJournal(d) {
       searchFlag = safety().check(query);
       fillFlag(helpSlot);
       reveal(helpSlot);
-      foot.textContent = footText(thingsOf(drawList(list, more)));      // the helpline follows what the search shows
+      redraw();
+      if (d.smartQuery) d.smartQuery(query);
     });
+    redraw = () => { foot.textContent = footText(thingsOf(drawList(list, more))); };      // the helpline follows what the search shows
     const tools = asking
       ? el("div", { class: "journal-help" }, el("p", { text: DELETE_ALL_ASK }), el("div", { class: "error", role: "alert", text: error }),
           el("div", { class: "row" }, btn("Delete all entries", doErase, "danger", { id: "erase-yes" }), btn("Keep them", () => { asking = false; error = ""; d.render(); }, "", { id: "erase-no" })))
@@ -176,7 +204,7 @@ export function makeJournal(d) {
           d.framed ? null : btn("Download everything (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
           btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
     const notes = el("div", { class: "journal-about" },
-      el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: NOTE_SEARCH }),
+      el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: d.smart && d.smart.on ? NOTE_SEARCH_SMART : NOTE_SEARCH }),
       d.framed ? el("p", { class: "journal-note", text: "To download your entries, open your pod in its own tab." }) : null);
     notes.hidden = !about;
     const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this journal", title: "About this journal", "aria-expanded": about ? "true" : "false",
@@ -184,7 +212,7 @@ export function makeJournal(d) {
     return el("div", { class: "panel journal" },
       el("div", { class: "journal-bar" }, btn("Write an entry", d.add, "primary", { id: "add" }), info, d.footer()),
       notes, d.receipt(),
-      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search),
+      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search), smartRow(),
       el("div", { class: "journal-scroll" }, list, more, tools),
       foot);
   }
@@ -216,6 +244,8 @@ export function makeJournal(d) {
   return {
     view,
     promptField,
+    flags: (text) => !!safety().check(text),
+    redrawList: () => redraw(),
     // Read at the moment Save is tapped, before anything is sent: a failed save, a lost session or a missing field still shows the lines. Never blocks a save.
     submitted(text) {
       if (!String(text || "").trim()) return;      // an empty tap on Save never clears what an earlier save raised

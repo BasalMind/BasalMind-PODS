@@ -78,6 +78,10 @@ function parseIn(d) {
     return { type: "show", facet: d.facet, list: d.list };
   }
   if (d.type === "lock") return keysAre(d, ["type"]) ? { type: "lock" } : null;
+  if (d.type === "smart_search_ok") {
+    if (!keysAre(d, ["type", "nonce", "version"]) || !isStr(d.nonce, 36, 36) || !isStr(d.version, 1, 40)) return null;
+    return { type: "smart_search_ok", nonce: d.nonce, version: d.version };
+  }
   return null;
 }
 
@@ -89,6 +93,7 @@ window.addEventListener("message", (event) => {
   // Release 1 (medical-safety-fixes-1): no inbound text at all -- the old text-filling message is removed (no live sender); only show and lock come in.
   if (m.type === "show") onShow(m);
   else if (m.type === "lock") doLock();
+  else if (m.type === "smart_search_ok") smartAgreed(m);
 });
 
 function onShow(m) {
@@ -97,6 +102,7 @@ function onShow(m) {
   const changed = m.facet !== S.facet;
   S.facet = m.facet;
   journal.reset();
+  smartReset();
   const lists = Object.keys(FACETS[m.facet].lists);
   S.list = m.list && lists.includes(m.list) ? m.list : lists[0];
   S.form = null;
@@ -153,6 +159,7 @@ async function api(path, { method = "POST", body, auth = false, timeout = TIMEOU
 function dropToken() {
   const was = token !== null;
   journal.reset();
+  smartReset();
   token = null;
   S.data = null;
   if (!QUIET_FACETS.includes(S.facet)) S.form = null;      // an unsaved journal entry stays in memory and comes back after unlock
@@ -480,6 +487,7 @@ async function loadFacet() {
   const r = await guarded(() => api("/panel/api/facet/" + S.facet, { method: "GET", auth: true }), loadFacet);
   if (!r) return;
   S.data = r;
+  if (S.facet === "journal") smartLoad();
   const lists = currentLists();
   if (!S.list || !lists.includes(S.list)) S.list = lists[0];
   setView(S.form ? "form" : "list");
@@ -799,8 +807,65 @@ async function eraseAll() {
   setReceipt(null);
   await refreshQuiet();
 }
+// ---------- smarter search (the person's own Workers AI; src/journal_smart.js) ----------
+const SMART_WAIT_MS = 900;      // after the last key: the model is never asked per keystroke
+const SMART_TIMEOUT_MS = 30000;
+const smart = { available: false, on: false, q: "", ids: [], stopped: false, error: false };
+let smartAsk = null, smartTimer = null;
+function smartReset() {
+  clearTimeout(smartTimer);
+  Object.assign(smart, { available: false, on: false, q: "", ids: [], stopped: false, error: false });
+  smartAsk = null;
+}
+const smartApi = (path, opts) => api("/panel/api/facet/journal/" + path, { auth: true, ...opts });
+async function smartLoad() {
+  try {
+    Object.assign(smart, await smartApi("smart", { method: "GET" }));
+  } catch (e) {
+    return;      // no switch: word search works as before
+  }
+  if (S.view === "list") render();
+}
+async function smartSet(body) {
+  try {
+    Object.assign(smart, await smartApi("smart", { body }), { q: "", ids: [], stopped: false, error: false });
+  } catch (e) {
+    smart.error = true;
+  }
+  if (S.view === "list") render();
+}
+function smartToggle() {
+  if (smart.on) {
+    send({ type: "smart_search_off" });
+    smartSet({ on: false });
+  } else {
+    smartAsk = crypto.randomUUID();
+    send({ type: "smart_search_ask", nonce: smartAsk });
+  }
+}
+function smartAgreed(m) {
+  if (!smartAsk || m.nonce !== smartAsk || !token) return;
+  smartAsk = null;
+  smartSet({ on: true, version: m.version });
+}
+function smartQuery(q) {
+  clearTimeout(smartTimer);
+  const text = q.trim();
+  if (!smart.on || text.length < 3 || journal.flags(text)) return;
+  smartTimer = setTimeout(async () => {
+    let out;
+    try {
+      out = await smartApi("search", { body: { q: text }, timeout: SMART_TIMEOUT_MS });
+    } catch (e) {
+      out = { ids: [], stopped: true };
+    }
+    Object.assign(smart, { q: text, ids: out.ids || [], stopped: !!out.stopped });
+    if (S.view === "list") journal.redrawList();
+  }, SMART_WAIT_MS);
+}
 const journal = makeJournal({
-  el, btn, render: () => render(), framed: FRAMED, footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  smart, framed: FRAMED, smartToggle, smartQuery,
+  el, btn, render: () => render(), footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: () => (S.data && S.data.lists ? S.data.lists.entries || [] : []),
   add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll,
 });

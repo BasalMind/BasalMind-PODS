@@ -121,6 +121,8 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .journal-textfield { flex: 1 0 auto; }
 .journal-textfield textarea { flex: 1 0 96px; min-height: 96px; resize: none; }      /* the basis, not rows="8", sets the height: the tips stay on screen */
 .journal-textfield .journal-note { margin: 0; }
+.journal-smart { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.journal-smart .journal-note { margin: 0; flex: 1 1 12rem; }
 .journal-labelrow { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
 .journal-labelrow .journal-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* the 911 / 988 line stays pinned at the bottom at any height, the safety box on screen or not; what is scrolled into view stops short of it */

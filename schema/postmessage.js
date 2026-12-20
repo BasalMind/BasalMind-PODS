@@ -13,7 +13,10 @@
 //    with leave_out_result {ok:false} until BasalMind's MIN_POD_VERSION excludes 0.1.1.)
 //   add_device                the person pressed "Add a device": the PAGE opens
 //                             https://<pod>/setup/add top-level (no allow-popups; 1.7)
+//   smart_search_ask {nonce}  the person asked to turn Smarter search on: the PAGE shows the words, records the yes and answers
+//   smart_search_off          the person switched it off (the page records the withdrawal)
 // Into the panel (from BasalMind's page):
+//   smart_search_ok {nonce, version}  the answer to THIS panel's pending ask; any other is ignored, so the page alone never turns it on
 //   show {facet, list?}       switch the open tile without a reload (keeps the session)
 //   lock                      BasalMind sign-out: the panel drops its session
 //   (release 1: prefill {text} is REMOVED -- no text ever comes into the panel from the page)
@@ -33,9 +36,12 @@ export const PanelOut = z.union([
   z.strictObject({ type: z.literal("undone"), facet: Facet(), op_id: z.uuid() }),
   z.strictObject({ type: z.literal("height"), px: z.union(PANEL_HEIGHTS.map((h) => z.literal(h))) }),
   z.strictObject({ type: z.literal("add_device") }),
+  z.strictObject({ type: z.literal("smart_search_ask"), nonce: z.uuid() }),
+  z.strictObject({ type: z.literal("smart_search_off") }),
 ]);
 
 export const PanelIn = z.union([
   z.strictObject({ type: z.literal("show"), facet: Facet(), list: z.optional(Field()) }),
   z.strictObject({ type: z.literal("lock") }),
+  z.strictObject({ type: z.literal("smart_search_ok"), nonce: z.uuid(), version: z.string().check(z.regex(/^[A-Za-z0-9._-]{1,40}$/)) }),
 ]);
