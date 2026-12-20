@@ -21,8 +21,8 @@
 import { sha256Hex } from "./encoding.js";
 
 export const EXPORT_FORMAT = "basalmind-pod-export-v1";
-// Never exported: replay caches, panel sessions, single-use challenges and grants.
-const EXCLUDED_TABLES = new Set(["request_nonces", "panel_sessions", "used_challenges", "consumed_grants", "grant_failures"]);
+// Never exported: replay caches, panel sessions, single-use challenges and grants, and own-AI chat bookkeeping (the chat itself is exported).
+const EXCLUDED_TABLES = new Set(["request_nonces", "panel_sessions", "used_challenges", "consumed_grants", "grant_failures", "chat_turns_used", "chat_bundle", "chat_state", "chat_turn_stats"]);
 
 // Returns { tableName: row[] } for every user table in this DO's SQLite.
 export function dumpTables(sql) {

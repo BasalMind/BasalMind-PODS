@@ -142,3 +142,12 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .panel.plan .error:empty, .panel.plan .receipt:empty { display: none; }
 .panel.plan .journal-note { margin: 2px 0; overflow-wrap: anywhere; }
 .panel.plan .receipt { line-height: 1.8; }
+
+/* own-ai-chat lane 2 (0.1.6): only the conversation scrolls; "Ask BasalMind instead" and the 911 / 988 line stay on screen */
+.chat-log { position: relative; flex: 1 1 0; min-height: 110px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-inline: 4px; }
+.panel.chat > .row { align-items: center; flex: none; }
+.panel.chat > .journal-note { flex: none; }
+.chat-turn { max-width: 88%; border: 1px solid var(--line); border-radius: var(--r-card); padding: 0.6rem 0.8rem; background: var(--surface); }
+.chat-turn.you { align-self: flex-end; background: var(--wash); }
+.chat-turn.ai { align-self: flex-start; }
+.chat-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -86,5 +86,7 @@ export function makeSafety(data) {
     if (kind === "self_harm" || kind === "self_harm_emergency") out.push(data.crisisText);
     return out;
   }
-  return { check, lines, helplines: data.helplines, crisisLine: data.crisisLine };
+  // Every way core reads a text (line breaks, spaced letters, look-alike characters), for phrases added later by the signed rule file (src/chat_floor.js).
+  const readings = (input) => [...new Set([...copies(asCore(input)), ...copies(asCore(input).replace(/1/g, "l"))])];
+  return { check, lines, readings, helplines: data.helplines, crisisLine: data.crisisLine };
 }

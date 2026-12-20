@@ -151,12 +151,14 @@ async function fillNow(sql, env) {
 }
 
 // -> { ids, stopped }: the closest entries, best first. A query that trips the safety floor is never sent to the model.
-export async function smartSearch(sql, env, body) {
+// fill: false = search what is indexed already (chat: one AI call for the search, however much is waiting to be indexed).
+// `stopped` then says nothing about entries still waiting (chat does not read it).
+export async function smartSearch(sql, env, body, { fill = true } = {}) {
   const query = typeof body?.q === "string" ? body.q.trim() : "";
   if (query.length < 3 || query.length > QUERY_MAX) return { __error: "bad_request", status: 400 };
   if (!available(env) || !isOn(sql)) return { __error: "smart_off", status: 409 };
   if (flagged(query)) return { ids: [], stopped: false };
-  let filled = await fillVectors(sql, env);
+  const filled = fill ? await fillVectors(sql, env) : true;
   if (!isOn(sql) || !reserve(sql, query.length)) return { ids: [], stopped: isOn(sql) !== null };
   let q;
   try {
