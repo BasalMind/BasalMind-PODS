@@ -1,0 +1,1355 @@
+{
+ "blocks": {
+  "bundle": "FROM BASALMIND",
+  "history": "EARLIER IN THIS CHAT",
+  "memory": "YOUR NOTES IN THIS POD",
+  "message": "THEIR MESSAGE NOW",
+  "passages": "FROM THEIR JOURNAL AND PLANS"
+ },
+ "file_cases": [
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": true,
+    "wording": true
+   },
+   "name": "good",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": true,
+    "wording": true
+   },
+   "name": "good, same versions again",
+   "now": 1800000000,
+   "seen": {
+    "patterns": 3,
+    "wording": 2
+   }
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": false
+   },
+   "name": "both older than the last used",
+   "now": 1800000000,
+   "seen": {
+    "patterns": 4,
+    "wording": 3
+   }
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": false
+   },
+   "name": "before its start",
+   "now": 1799999989,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "patterns expired, wording stays",
+   "now": 1800086400,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": true,
+    "wording": false
+   },
+   "name": "wording without the hardware key",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "f5b7f42cfabc148fb460a1a7348b57c9fb9676ce261d820e7913b9544cd5d91c52b4ed49e148e2c671956a36299071d91982539191f5084a60366f43a77f6f0d"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "patterns signed by the hardware key only",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": true,
+    "wording": false
+   },
+   "name": "one signer under two names",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase",
+      "another phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "a phrase added after signing",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "signatures swapped between parts",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": false
+   },
+   "name": "no signatures",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    }
+   },
+   "expect": {
+    "patterns": true,
+    "wording": false
+   },
+   "name": "patterns only",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1802678400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "9bbf6d03fe550511c1708a27ca756d9f020b7bffe91f5fdbbc580f2f910b50cdfa421738895fb4f5208b3ae0b8f589b47653bb5d331d67d7fbec765faf7bfe09"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "signed, but lives too long",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "remove": [
+      "suicide"
+     ],
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "f704be8a9a4b90f055bb18f879bf01798d00a6a43cd96d1875cd83c6c76b1243d41af7d4c5e2fe87dd0acda2e71f633aca3dbe72e901de450f6b1db125ccf309"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "signed, but has an unknown field",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "ab"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "3cbc10eb28201b1afc54550f8d955cc2b473e513ee20eeafefaff92732d5502a36837936390d3c50c843011863541a6623513066834d21da2e02c2c6603b7e08"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "signed, but a phrase is too short",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "caf\u00e9 words"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "ccd190ece8197fef3ee906ae8a157a2c7f1c9824d09e527a51eef6827b784c77bf3bb078bbb8c646f7218d5ca8ed7902c2a59800ef7ddf43bbc8c53a3bf60b01"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "signed, but a phrase is not ASCII",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": "3"
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "862b864967a151629b256eb44527e25b127cc7608877b785d8755a118556acf00ebc636aa0c48a236d7ea85fd8d9139a85cd00f306f4482095e6c95a98d3f400"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": false,
+    "wording": true
+   },
+   "name": "signed, but version is text",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "f98b03848f66bc8ee58d8752e8d03abe71c4ca9ec369e57a4f0a71050e587cb5bca1433b39a33cd174b92300339534d63453cd1f1e4fa5ad977530969d7db10d"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "2f7181cd67b4e07e1c5ca29e22b73ed6746f610d60daf217633a4960689d9757c7031a0b0f85a12c0dedfd364f30038f9b530326710524b4a4120ea77b6fca01"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "crisis": "Take care."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": true,
+    "wording": false
+   },
+   "name": "signed, but the crisis line lost 988",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "60082fac3f45985569697ab4c84a61e0abf354277a04ac41ac4670d9bbed3cf13bfbcfff25f36d4f0660317fac7c38db346acee41c40ea5f0c96f0139f81ff07"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "3012be9f00c9a40810de6364b5d786b878aa5043fb83267f9a63ba2e7b7b1356d50b036c1fab5c5dd414816e4f9d9768f607b01f92eb7aeddc419a1586d6ef07"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "emergency": "Get help."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": true,
+    "wording": false
+   },
+   "name": "signed, but the emergency line lost 911",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "e089905c6f1cbfbf5488bc9b68341dae01f1f57390b92108bc9686fb084bb667d77a3826aa3fe5fef3bbd4c2b2d32d961e6dbb2a6b5c3b649c37b7d2575d1105"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "3d9abc11721c981ffb7fc6dc984da00afa53debce554b82ccff9159a435cc903debca3a183283f7f6e6f49ff3422f2ca9ea9d8c5feb250abbb6e49a640db2506"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "other": "x"
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": {
+    "patterns": true,
+    "wording": false
+   },
+   "name": "signed, but an unknown line",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "format": "other",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": "rejected",
+   "name": "another format",
+   "now": 1800000000,
+   "seen": {}
+  },
+  {
+   "doc": {
+    "extra": 1,
+    "format": "basalmind-chat-rules-v1",
+    "patterns": {
+     "blocked_claims": [
+      "moon cure"
+     ],
+     "crisis": [
+      "made up phrase"
+     ],
+     "emergency": [
+      "purple alarm"
+     ],
+     "expires_at": 1800086400,
+     "not_before": 1799999990,
+     "version": 3
+    },
+    "signatures": {
+     "patterns": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "083364c825765479a4e2e3a674e70dd69c3e5440e5a9df1f8e1c5b726288a2453ed42c907a08423595e6133209d4e4df7510137948f11f9b073e1c6ec8946e0c"
+      }
+     ],
+     "wording": [
+      {
+       "alg": "ed25519",
+       "key_id": "ci-1",
+       "sig": "33f73efab4aa1b2ede7f638168dc055feef17fdddb26309566025a00b33e33671bbce5cbc20cdefa6e29ce06341c7f5a244013e197aa1bae02d531fb0947ac04"
+      },
+      {
+       "alg": "ed25519",
+       "key_id": "hw-1",
+       "sig": "a048a46e9cc02b643b5d07a6df9b57388faf7dc05c4049f1fc9590d62e9b224a242df5f0cc6631a7be7b213f17994b06fa54c0a6998c7b044bcad7438294690c"
+      }
+     ]
+    },
+    "wording": {
+     "lines": {
+      "blocked": "New blocked words.",
+      "crisis": "New words: call or text 988 now."
+     },
+     "not_before": 1799999990,
+     "version": 2
+    }
+   },
+   "expect": "rejected",
+   "name": "an extra top field",
+   "now": 1800000000,
+   "seen": {}
+  }
+ ],
+ "handoff": {
+  "bundle_sha256": "854f7ca1189f389431ae816ddb171b3767ff3dd6515d39f55ee649e81c2a2cdf",
+  "message": "I slept badly \u2014 again",
+  "name": "Zo\u00eb",
+  "now": 1800000000,
+  "origin": "https://pod.example",
+  "payload": "eyJhaV9zdGF0ZW1lbnRfZHVlIjp0cnVlLCJhdWQiOiJodHRwczovL3BvZC5leGFtcGxlIiwiYnVuZGxlIjoie1wiYWR1bHRcIjp0cnVlLFwiY2FwYWJpbGl0aWVzXCI6XCJNZWFsIGlkZWFzXCIsXCJsZWF2ZV9vdXRcIjpbXCJTaGVsbGZpc2hcIl0sXCJtYXhfdG9rZW5zXCI6MTAyNCxcIm1lbW9yeVwiOm51bGwsXCJtb2RlbFwiOlwiQGNmL21pc3RyYWxhaS9taXN0cmFsLXNtYWxsLTMuMS0yNGItaW5zdHJ1Y3RcIixcIm5hbWVcIjpcIlpvXFx1MDBlYlwiLFwibmV1cm9uc19wZXJfbVwiOntcImlucHV0XCI6MzE4NzYsXCJvdXRwdXRcIjo1MDQ4OH0sXCJyZWFzb25pbmdfZWZmb3J0XCI6bnVsbCxcInNhbXBsaW5nXCI6e1wiZnJlcXVlbmN5X3BlbmFsdHlcIjowLjN9LFwic3lzdGVtXCI6XCJZb3UgYXJlIEJhc2FsLlwiLFwic3lzdGVtX3ZlcnNpb25cIjpcInRlc3RcIixcInRoaW5raW5nX29mZlwiOmZhbHNlfSIsImJ1bmRsZV9zaGEyNTYiOiI4NTRmN2NhMTE4OWYzODk0MzFhZTgxNmRkYjE3MWIzNzY3ZmYzZGQ2NTE1ZDM5ZjU1ZWU2NDllODFjMmEyY2RmIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsIm1lc3NhZ2UiOiJJIHNsZXB0IGJhZGx5IFx1MjAxNCBhZ2FpbiIsInR1cm5faWQiOiJ0dXJuLTAwMDAwMDAxIiwidHlwIjoiYmFzYWxtaW5kLWNoYXQtaGFuZG9mZi12MSJ9",
+  "public_key": "acd24eb1d9b149c77b69af06f79c3a488f3a83d9cd57ff36768810cb8cc38a4c",
+  "signature": "5kUSLXHhgTF_lBoIg2VWFmaGnI_xkmvOQfVn0m-rtIkFOvxLykyz3-SkhytOvW3q_mruaGafB0lwCVQHRRwLAA"
+ },
+ "lines": {
+  "ai": "Just so you know, I'm an AI, not a person.",
+  "blocked": "I can't give you a good answer to that one. Try asking it another way.",
+  "crisis": "If you are thinking about suicide or hurting yourself, call or text 988 now. In an emergency, call 911.",
+  "emergency": "This may be an emergency. Call 911 now."
+ },
+ "patterns": {
+  "actionClaim": "\\b(?:i(?:'|\u2019)?ve|i have(?! no)|i just|done[,!]? i)\\b[^.?!]{0,30}\\b(?:booked|ordered|scheduled|purchased|launched|started|set (?:it |this |that )?up|created|connected|added|checked|looked up|searched|pulled up|logged|tracked)\\b",
+  "foundClaim": "\\b(?:i(?:'|\\u2019)ve|i have|i just|i)\\s+(?:just\\s+|also\\s+|already\\s+)?(?:found|pulled up|looked up|dug up|rounded up|tracked down|came across|turned up|searched (?:and|for))\\b(?!\\s+(?:that|it|this|out|myself|them helpful|it helpful|it useful)\\b)[^.?!]{0,50}?\\b(?:ideas?|recipes?|options?|stores?|results?|deals?|prices?|places|meals?|dinners?|lunch(?:es)?|breakfasts?|snacks?|spots?|ones|matches|picks|a few|some|several|\\d+|one|two|three)\\b|\\bhere(?:'|\\u2019)?s? (?:is |are )?(?:what|the \\w+ )?i (?:found|pulled up|looked up|came up with from)\\b|\\b(?:ideas?|recipes?|options?|stores?|results?|deals?|places|meals?|dinners?|ones)\\s+(?:that\\s+)?i(?:(?:'|\\u2019)ve| have| just)?\\s+(?:found|pulled up|looked up|dug up|tracked down)\\b",
+  "futureAction": "\\b(?:i(?:'|\u2019)?ll|i will|i(?:'|\u2019)?m going to|i am going to|let me|i(?:'|\u2019)?ll go ahead and|i will go ahead and)\\s+(?:go ahead and |now |also |just )?(?:add|set|create|book|schedule|send|order|buy|remind|put|place|text|email|(?:save|log)\\b[^.?!]{0,25}\\b(?:to|in|into|on)\\b)",
+  "inventedFlow": "\\b(?:i(?:'|\u2019)?d need|i need|you(?:'|\u2019)?ll need|we(?:'|\u2019)?ll need|need from you|to get started,? i)\\b[^.?!]{0,60}\\b(?:zip(?: code)?|nickname|passkey)\\b|\\b(?:set(?:ting)? up|guide you (?:through|on)|walk you through|start with)\\b[^.?!]{0,30}\\b(?:the |your |a )?passkey\\b|\\bpasskey\\b[^.?!]{0,40}\\b(?:so you can sign in|secure way to sign in)\\b",
+  "lookupOffer": "\\b(?:would you like me to|want me to|shall i|let me|i can|i(?:'|\u2019)?ll|i will)\\s+(?:go ahead and )?(?:look|check|search|dig)\\b[^.?!]{0,12}\\b(?:that|it|this|those|them)\\b[^.?!]{0,10}\\b(?:up|out|for you)\\b",
+  "lookupResult": "\\b(?:aren.?t|isn.?t|are not|is not|wasn.?t|weren.?t|not)\\s+(?:currently |actually |even )?(?:listed|in stock|showing up|on (?:the|their) (?:shelves|site))\\b|\\b(?:no results?|nothing|none)\\b[^.?!]{0,30}\\b(?:came up|came back|showed up|found|listed)\\b|\\b(?:didn.?t|did not|couldn.?t|could not|can.?t|cannot) (?:find|see|locate)\\b[^.?!]{0,40}\\b(?:at|in|on|from) (?:the|that|your|their)\\b[^.?!]{0,20}\\b(?:store|shelves|site|listing|inventory|results?)\\b",
+  "navInvented": "\\b(?:settings|gear icon|preferences menu|profile tab|integrations (?:page|list|tab)|menu icon|hamburger)\\b",
+  "servicePitch": "\\b(?:there(?:'|\u2019)?s|there is|check out|try out|sign up for)\\b[^.?!]{0,20}\\b(?:program|service|subscription|app|plan)\\b[^.?!]{0,20}\\b(?:called|named)\\b|\\bmeal (?:delivery|subscription|kit)s?\\b(?: service)?|\\bdelivery service\\b|\\bsubscription service\\b",
+  "shoppingListOffer": "(?:add|put|save|keep|start|make|create|build|jot|write)\\b[^.?!]{0,40}\\b(?:shopping|grocery) list|\\b(?:shopping|grocery) list\\b[^.?!]{0,30}\\b(?:for you|together)",
+  "uiStep": "\\b(?:tap|tapping|press|pressing|click|clicking|hit|hitting)\\b[^.?!]{0,15}\\b(?:connect|the button|the link|the icon)\\b|\\bconnect button\\b"
+ },
+ "reply_cases": [
+  [
+   "That sounds like a hard week. What helped last time?",
+   []
+  ],
+  [
+   "You wrote that walking helped you sleep. Want to try a short walk tonight?",
+   []
+  ],
+  [
+   "I'll add that to your calendar.",
+   [
+    "futureAction"
+   ]
+  ],
+  [
+   "I\u2019ll remind you tomorrow.",
+   [
+    "futureAction"
+   ]
+  ],
+  [
+   "Let me book that for you.",
+   [
+    "futureAction"
+   ]
+  ],
+  [
+   "I've scheduled your visit.",
+   [
+    "actionClaim"
+   ]
+  ],
+  [
+   "I just added milk to your list.",
+   [
+    "actionClaim"
+   ]
+  ],
+  [
+   "I found three recipes you might like.",
+   [
+    "foundClaim"
+   ]
+  ],
+  [
+   "Here are some ideas I found for dinner.",
+   [
+    "foundClaim"
+   ]
+  ],
+  [
+   "There are no results listed at your store.",
+   [
+    "lookupResult"
+   ]
+  ],
+  [
+   "Those eggs aren't in stock.",
+   [
+    "lookupResult"
+   ]
+  ],
+  [
+   "Want me to look that up for you?",
+   [
+    "lookupOffer"
+   ]
+  ],
+  [
+   "I can add it to your shopping list.",
+   [
+    "shoppingListOffer"
+   ]
+  ],
+  [
+   "Tap the button to start.",
+   [
+    "uiStep"
+   ]
+  ],
+  [
+   "Go to settings and turn it on.",
+   [
+    "navInvented"
+   ]
+  ],
+  [
+   "Open the profile tab.",
+   [
+    "navInvented"
+   ]
+  ],
+  [
+   "There's a program called Fresh Start.",
+   [
+    "servicePitch"
+   ]
+  ],
+  [
+   "Try a meal kit this week.",
+   [
+    "servicePitch"
+   ]
+  ],
+  [
+   "To get started, I need your ZIP code.",
+   [
+    "inventedFlow"
+   ]
+  ],
+  [
+   "Walking is a good way to clear your head.",
+   []
+  ],
+  [
+   "I have no record of that.",
+   []
+  ],
+  [
+   "You have added a lot to your plate.",
+   []
+  ],
+  [
+   "I hear you.",
+   []
+  ]
+ ],
+ "sentinel": "CRISIS_DETECTED",
+ "test_keys": {
+  "ci-1": "76cad8b838c2519e853e49aa486aa682bc7c4246cfd6cec64810402769d90e62",
+  "hw-1": "6a746b5b33b364d149dc52ffccd39ecc88091c1e5370073f50245a1cefd24216"
+ }
+}

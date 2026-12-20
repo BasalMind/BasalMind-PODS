@@ -10,6 +10,7 @@ export const NOT_SAVED = "Couldn't save. Try again.";
 export const NOT_ANSWERING = "Your private space isn't answering right now.";
 // Shown with the alcohol plan, read before typing. The sentence is MedlinePlus's own, quoted.
 export const CAUTION = {
+  id: "medlineplus_alcohol_withdrawal",      // BasalMind's page opens a framed source by this id, from its own list: a pod never names the address
   quote: "Alcohol withdrawal is a serious condition that may quickly become life-threatening.",
   text: "MedlinePlus: alcohol withdrawal",
   url: "https://medlineplus.gov/ency/article/000764.htm",
@@ -35,11 +36,14 @@ export function makePlans(d) {
     return el("p", { class: "journal-note", "data-role": "journal-helpline", text: ALWAYS + " " + safety().crisisLine + " " + line });
   }
 
-  // A framed pod cannot open a new tab, so the address is shown as words there.
+  // Every plan source is a link named by its title, opening in a new tab. A framed pod has no allow-popups, so there the tap asks BasalMind's page to open it.
+  function source(s) {
+    const a = el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer", text: s.text, "data-role": "plan-source" });
+    if (d.framed) a.addEventListener("click", (e) => { e.preventDefault(); d.send({ type: "open_source", id: s.id }); });
+    return a;
+  }
   function caution() {
-    return el("div", { class: "journal-note", "data-role": "plan-caution" }, el("span", { text: CAUTION.quote + " " }),
-      d.framed ? el("span", { text: CAUTION.text + " (" + CAUTION.url + ")" })
-        : el("a", { href: CAUTION.url, target: "_blank", rel: "noopener noreferrer", text: CAUTION.text }));
+    return el("div", { class: "journal-note", "data-role": "plan-caution" }, el("span", { text: CAUTION.quote + " " }), source(CAUTION));
   }
 
   // A remove that failed keeps the words on screen.

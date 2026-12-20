@@ -1,10 +1,10 @@
 // The plan screen with a stand-in DOM: the help lines a save raised stay when the session is gone, and a failed remove keeps the words.
 import { describe, it, expect } from "vitest";
-import { makePlans } from "../../panel/plans.js";
+import { makePlans, CAUTION } from "../../panel/plans.js";
 
 function el(tag, attrs, ...kids) {
   const node = { tag, attrs: attrs || {}, kids: kids.filter(Boolean), value: "", textContent: "", disabled: false, hidden: false,
-    append(...more) { this.kids.push(...more); }, addEventListener() {}, setAttribute() {} };
+    append(...more) { this.kids.push(...more); }, on: {}, addEventListener(t, f) { this.on[t] = f; }, setAttribute() {} };
   if (node.attrs.text) node.textContent = node.attrs.text;
   return node;
 }
@@ -30,5 +30,17 @@ describe("plan screen", () => {
     const plans = screen({ items: [item], remove: async () => false });
     await byId(plans.view("vaping"), "remove").attrs.onclick();
     expect(byId(plans.view("vaping"), "plan-text").value).toBe("Old words");
+  });
+  it("names the source as a link, never the bare address; framed, a tap asks BasalMind's page to open it by id", () => {
+    for (const framed of [true, false]) {
+      const sent = [];
+      const v = screen({ framed, send: (m) => sent.push(m) }).view("alcohol");
+      const a = all(v).find((x) => x.attrs["data-role"] === "plan-source");
+      expect([a.tag, a.textContent, a.attrs.href, a.attrs.target, a.attrs.rel]).toEqual(["a", "MedlinePlus: alcohol withdrawal", CAUTION.url, "_blank", "noopener noreferrer"]);
+      expect(words(v)).not.toContain("https://");
+      let stopped = false;
+      if (a.on.click) a.on.click({ preventDefault() { stopped = true; } });
+      expect([stopped, sent]).toEqual(framed ? [true, [{ type: "open_source", id: "medlineplus_alcohol_withdrawal" }]] : [false, []]);
+    }
   });
 });

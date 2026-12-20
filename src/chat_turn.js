@@ -1,0 +1,192 @@
+// One turn of own-AI chat: BasalMind hands over a checked message (chat_handoff.js), this pod answers with the person's own Workers AI. Lives in PodRoot.
+// Order, and why:
+//   1 the handoff is verified and used up     a page cannot post a message here itself
+//   2 the floor reads the message             BasalMind's checks ran first; this one cannot be skipped by anything outside the pod
+//   3 passages are read                       only what the person marked, read again for every message
+//   4 the model answers, the floor reads it   a reply that fails is never shown or stored
+//   5 the marks are read once more            switched off while the model was thinking = no reply
+// What is kept: the message, the reply and the ids of every entry the reply could have drawn on, also through earlier replies. A reply goes as soon as one of
+// them is un-marked, edited or deleted (reconcile). Nothing here is sent to BasalMind or written to a log.
+import { guardReply } from "./chat_reply_guard.js";
+import { ensureTurns, heldBundle, keepBundle, takeTurn, verifyHandoff } from "./chat_handoff.js";
+import { ensureRules, loadRules, PINNED, acceptRules } from "./chat_rules.js";
+import { makeChatFloor } from "./chat_floor.js";
+import { buildMessages, historyWindow, newSessionId, PASSAGES_MAX, readAnswer, runArgs } from "./chat_prompt.js";
+
+export const CHAT_FACETS = ["journal", "plans"];
+export const MODEL_TIMEOUT_MS = 30_000;
+export const DAILY_TURNS = 150;                           // per UTC day, this pod only: a page gone wrong cannot use up the person's account
+// Cloudflare's free allowance is 10,000 neurons per UTC day (pricing page read 2026-12-20). Smarter search may use about 1,100 of them (its own daily cap), so together
+// this pod stays under it. It cannot see what else the person's account uses.
+export const DAILY_NEURONS = 8_000;
+export const AI_LINE_EVERY_MS = 3 * 60 * 60 * 1000;      // "you are talking to AI" again after this long
+export const STATS_MAX = 200;                             // turns whose counts are kept, in this pod only: outcome, milliseconds, tokens; never words
+export const LOG_MAX = 400;                               // messages and replies kept; the oldest go first
+
+const rows = (sql, q, ...b) => [...sql(q, ...b)];
+
+export function ensureChat(sql) {
+  ensureTurns(sql);
+  ensureRules(sql);
+  sql(`CREATE TABLE IF NOT EXISTS chat_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL CHECK (role IN ('user', 'assistant')), text TEXT NOT NULL, at INTEGER NOT NULL) STRICT;`);
+  sql(`CREATE TABLE IF NOT EXISTS chat_log_sources (seq INTEGER NOT NULL, facet TEXT NOT NULL, entry_id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (seq, facet, entry_id)) STRICT;`);
+  sql(`CREATE TRIGGER IF NOT EXISTS chat_log_deleted AFTER DELETE ON chat_log BEGIN DELETE FROM chat_log_sources WHERE seq = OLD.seq; END;`);
+  sql(`CREATE TABLE IF NOT EXISTS chat_turn_stats (seq INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL, outcome TEXT NOT NULL, why TEXT, ms INTEGER NOT NULL, input INTEGER, cached INTEGER, output INTEGER) STRICT;`);
+  sql(`CREATE TABLE IF NOT EXISTS chat_state (id INTEGER PRIMARY KEY CHECK (id = 1), session_id TEXT NOT NULL, ai_line_at INTEGER, day TEXT, turns INTEGER NOT NULL DEFAULT 0, neurons INTEGER NOT NULL DEFAULT 0) STRICT;`);
+}
+
+function state(sql) {
+  sql(`INSERT OR IGNORE INTO chat_state (id, session_id) VALUES (1, ?);`, newSessionId());
+  return rows(sql, `SELECT * FROM chat_state WHERE id = 1;`)[0];
+}
+
+const key = (s) => `${s.facet}/${s.entry_id}/${s.hash}`;
+
+// Every entry that may be read right now, as keys. Throws when a store cannot answer: then nothing is shown and nothing is deleted.
+async function markedNow(facet) {
+  const out = new Set();
+  for (const f of CHAT_FACETS) for (const m of await facet("chatMarks", f)) out.add(key({ facet: f, ...m }));
+  return out;
+}
+
+// Deletes every reply that could have drawn on an entry that is no longer marked, or no longer says the same. Run after any change to a facet and before any use.
+export async function reconcile(sql, facet) {
+  ensureChat(sql);
+  if (!rows(sql, `SELECT 1 FROM chat_log_sources LIMIT 1;`).length) return;
+  const marked = await markedNow(facet);
+  const gone = new Set(rows(sql, `SELECT * FROM chat_log_sources;`).filter((s) => !marked.has(key(s))).map((s) => s.seq));
+  for (const seq of gone) sql(`DELETE FROM chat_log WHERE seq = ?;`, seq);
+}
+
+export async function readLog(sql, facet) {
+  await reconcile(sql, facet);
+  return { turns: rows(sql, `SELECT seq, role, text, at FROM chat_log ORDER BY seq;`), held: heldBundle(sql)?.sha256 ?? null };
+}
+
+export function clearLog(ctx, sql) {
+  ensureChat(sql);
+  ctx.storage.transactionSync(() => {
+    sql(`DELETE FROM chat_log;`);
+    sql(`UPDATE chat_state SET session_id = ? WHERE id = 1;`, newSessionId());      // a new conversation, also for Cloudflare
+  });
+  return { ok: true };
+}
+
+// The page brings BasalMind's signed rule file; the pod believes only the signature.
+export async function takeRules(sql, text, now, pinned = PINNED) {
+  ensureChat(sql);
+  return { stored: await acceptRules(sql, text, Math.floor(now / 1000), pinned) };
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error("timeout")), ms); })]).finally(() => clearTimeout(timer));
+}
+
+function reserveTurn(sql, now) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const s = state(sql);
+  const used = s.day === day ? s.turns : 0;
+  if (used >= DAILY_TURNS) return false;
+  sql(`UPDATE chat_state SET day = ?, turns = ?, neurons = ? WHERE id = 1;`, day, used + 1, s.day === day ? s.neurons : 0);
+  return true;
+}
+
+const neuronsFor = (rate, input, output) => Math.ceil((input * rate.input + output * rate.output) / 1e6);
+// The most this call can cost: a token is never shorter than one byte, plus a little per message for the model's own markers.
+function worstCase(bundle, messages) {
+  const bytes = messages.reduce((n, m) => n + new TextEncoder().encode(m.content).length + 16, 64);
+  return neuronsFor(bundle.neurons, bytes, bundle.maxTokens);
+}
+// Taken before the call, so two turns together can never pass the cap.
+function reserveNeurons(sql, n) {
+  return rows(sql, `UPDATE chat_state SET neurons = neurons + ? WHERE id = 1 AND neurons + ? <= ? RETURNING day;`, n, n, DAILY_NEURONS)[0]?.day ?? null;
+}
+// Afterwards the real count replaces it. No count (an error, a timeout) = the worst case stays: Cloudflare may have counted it.
+function settleNeurons(sql, day, reserved, rate, usage) {
+  if (!usage.input || usage.output === null) return;
+  sql(`UPDATE chat_state SET neurons = max(0, neurons + ?) WHERE id = 1 AND day = ?;`, neuronsFor(rate, usage.input, usage.output) - reserved, day);
+}
+
+// Best passages of both stores: they are each sorted best first, so take them in turns.
+async function passagesFor(facet, q) {
+  const lists = await Promise.all(CHAT_FACETS.map((f) => facet("chatRetrieve", f, { q }).then((l) => (Array.isArray(l) ? l.map((p) => ({ ...p, facet: f })) : []), () => [])));
+  const out = [];
+  for (let i = 0; i < PASSAGES_MAX; i++) for (const l of lists) if (l[i] && out.length < PASSAGES_MAX) out.push(l[i]);
+  return out;
+}
+
+// facet(method, name, body) reaches a facet store. Answers, always one of:
+//   { status: "reply", text, ai_line }     { status: "safety", lines }      { status: "blocked", line }
+//   { status: "need_bundle" }     { status: "refused" | "unavailable" | "limit" | "changed" }      BasalMind's own chat answers these
+export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock = Date.now, timeoutMs = MODEL_TIMEOUT_MS }, body) {
+  ensureChat(sql);
+  const started = clock();
+  const seconds = Math.floor(started / 1000);
+  const turn = await verifyHandoff(body, { publicKeys, origin, now: seconds, held: heldBundle(sql) });
+  if (!turn) return { status: "refused" };
+  if (turn.needBundle) return { status: "need_bundle" };
+  if (!takeTurn(sql, turn, seconds)) return { status: "refused" };
+  keepBundle(sql, turn);
+
+  const end = (answer, usage = {}, why = null) => {
+    sql(`INSERT INTO chat_turn_stats (turn_id, outcome, why, ms, input, cached, output) VALUES (?, ?, ?, ?, ?, ?, ?);`,
+      turn.turnId, answer.status, why, clock() - started, usage.input ?? null, usage.cached ?? null, usage.output ?? null);
+    sql(`DELETE FROM chat_turn_stats WHERE seq <= (SELECT max(seq) FROM chat_turn_stats) - ?;`, STATS_MAX);
+    return answer;
+  };
+
+  const floor = makeChatFloor(loadRules(sql, seconds));
+  const kind = floor.check(turn.message);
+  if (kind) return end({ status: "safety", lines: floor.lines(kind) });
+  if (typeof env?.AI?.run !== "function") return end({ status: "unavailable" });
+  if (!reserveTurn(sql, started)) return end({ status: "limit" });
+
+  try {
+    await reconcile(sql, facet);
+  } catch (e) {
+    return end({ status: "unavailable" }, {}, "marks");
+  }
+  const passages = await passagesFor(facet, turn.message);
+  const earlier = historyWindow(rows(sql, `SELECT seq, role, text FROM chat_log ORDER BY seq;`));
+  // Everything this reply could have drawn on: what it is shown now, and what the earlier replies it is shown were shown.
+  const sources = new Map();
+  const add = (s) => sources.set(key(s), s);
+  for (const p of passages) add({ facet: p.facet, entry_id: p.entry_id, hash: p.hash });
+  const shown = new Set(earlier.map((t) => t.seq));
+  for (const s of rows(sql, `SELECT * FROM chat_log_sources;`)) if (shown.has(s.seq)) add({ facet: s.facet, entry_id: s.entry_id, hash: s.hash });
+
+  const messages = buildMessages({ bundle: turn.bundle, turns: earlier, passages, message: turn.message });
+  const reserved = worstCase(turn.bundle, messages);
+  const day = reserveNeurons(sql, reserved);
+  if (day === null) return end({ status: "limit" }, {}, "neurons");
+  let answer;
+  try {
+    answer = readAnswer(await withTimeout(env.AI.run(...runArgs(turn.bundle, messages, state(sql).session_id)), timeoutMs));
+  } catch (e) {
+    return end({ status: "unavailable" }, {}, "model");      // never the error text: it can repeat the prompt
+  }
+  settleNeurons(sql, day, reserved, turn.bundle.neurons, answer.usage);
+  const verdict = floor.checkReply(answer.text, turn.message);
+  if (!verdict.ok) return end(verdict.kind === "crisis" ? { status: "safety", lines: floor.lines("self_harm") } : { status: "blocked", line: floor.blockedLine }, answer.usage, verdict.why);
+
+  const shaped = guardReply(answer.text);      // a loop, or "added" with no tool: BasalMind's own chat answers instead
+  if (!shaped.ok) return end({ status: "unavailable" }, answer.usage, shaped.why);
+  answer = { ...answer, text: shaped.text };
+
+  if (sources.size) {
+    const marked = await markedNow(facet).catch(() => new Set());
+    if ([...sources.keys()].some((k) => !marked.has(k))) return end({ status: "changed" }, answer.usage);
+  }
+  const now = clock();
+  const said = state(sql).ai_line_at;
+  const aiLine = turn.aiStatementDue || said === null || now - said >= AI_LINE_EVERY_MS;
+  ctx.storage.transactionSync(() => {
+    sql(`INSERT INTO chat_log (role, text, at) VALUES ('user', ?, ?);`, turn.message, started);
+    const seq = rows(sql, `INSERT INTO chat_log (role, text, at) VALUES ('assistant', ?, ?) RETURNING seq;`, answer.text, now)[0].seq;
+    for (const s of sources.values()) sql(`INSERT INTO chat_log_sources (seq, facet, entry_id, hash) VALUES (?, ?, ?, ?);`, seq, s.facet, s.entry_id, s.hash);
+    sql(`DELETE FROM chat_log WHERE seq <= (SELECT max(seq) FROM chat_log) - ?;`, LOG_MAX);
+    if (aiLine) sql(`UPDATE chat_state SET ai_line_at = ? WHERE id = 1;`, now);
+  });
+  return end({ status: "reply", text: answer.text, ai_line: aiLine ? floor.aiLine : null }, answer.usage);
+}

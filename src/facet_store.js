@@ -29,6 +29,7 @@ import { facet as money } from "../schema/facets/money.js";
 import { facet as memoir } from "../schema/facets/memoir.js";
 import { facet as journal } from "../schema/facets/journal.js";
 import { facet as plans } from "../schema/facets/plans.js";
+import { chatMarks, chatRetrieve } from "./chat_retrieve.js";
 import { ensureSmart, dropVectors, smartState, setSmart, smartSearch, fillVectors } from "./journal_smart.js";
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
@@ -81,7 +82,7 @@ export class FacetStore extends DurableObject {
   // The only RPC entry (PodRoot.facetCall). Errors come back as data so their
   // status survives the RPC boundary.
   async call(method, facet, body) {
-    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch"].includes(method)) return { __error: "bad_method", status: 400 };
+    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch", "chatRetrieve", "chatMarks"].includes(method)) return { __error: "bad_method", status: 400 };
     try {
       return await this[method](facet, body);
     } catch (e) {
@@ -187,6 +188,17 @@ export class FacetStore extends DurableObject {
 
   smartSearch(facet, body) {
     return smartSearch(this.smartSql(facet), this.env, body);
+  }
+
+  // What the person's own AI may be shown for one message (src/chat_retrieve.js). The only way chat reads an entry or a plan.
+  chatRetrieve(facet, body) {
+    this.ensure(facet);
+    return chatRetrieve((q, ...b) => this.sql(q, ...b), this.env, facet, body);
+  }
+
+  chatMarks(facet) {
+    this.ensure(facet);
+    return chatMarks((q, ...b) => this.sql(q, ...b));
   }
 
   // After a change is committed, never before: a save does not wait on the model.

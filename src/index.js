@@ -19,6 +19,7 @@ import { InventoryFacet } from "./facets/inventory/index.js";
 import { FacetStore, FacetError, isPanelFacet, ERASABLE_FACETS, UNDO_WINDOW_MS } from "./facet_store.js";
 import { createPanelAuth, setupPanelTables, PanelError, appOrigin, podOriginOf } from "./panel_auth.js";
 import { ASSETS } from "./panel_assets.generated.js";
+import { chatTurn, clearLog, readLog, reconcile, takeRules } from "./chat_turn.js";
 import { SPEC_CID } from "../schema/dist/bundle.js";
 
 // InventoryFacet is retired (pod-kernel-2: the generic FacetStore replaces it).
@@ -54,6 +55,7 @@ const ROUTES = [
   { method: "POST", re: /^\/policy\/grants$/, auth: "signed", mode: "legacy" },
   { method: "GET", re: /^\/facets$/, auth: "signed", mode: "legacy" },
   { method: "GET", re: new RegExp(`^/(panel|open)(?:/${FACET_SEG})?$`), auth: "static", mode: "panel", page: "panel" },
+  { method: "GET", re: /^\/chat$/, auth: "static", mode: "panel", page: "chat" },
   { method: "GET", re: /^\/setup(\/add)?$/, auth: "static", mode: "panel", page: "setup" },
   { method: "GET", re: /^\/prove$/, auth: "static", mode: "panel", page: "prove" },
   // BL#21754: the bare address. Cloudflare's "Your site is live" page links here right after the claim; a 404 read as a failed claim.
@@ -68,6 +70,9 @@ const ROUTES = [
   { method: "POST", re: new RegExp(`^/panel/api/facet/${FACET_SEG}/(ops|undo|forget|erase/begin|erase)$`), auth: "session", mode: "panel" },
   { method: "GET", re: /^\/panel\/api\/facet\/journal\/smart$/, auth: "session", mode: "panel" },
   { method: "POST", re: /^\/panel\/api\/facet\/journal\/(smart|search)$/, auth: "session", mode: "panel" },
+  { method: "GET", re: /^\/panel\/api\/chat\/log$/, auth: "session", mode: "panel" },
+  { method: "POST", re: /^\/panel\/api\/chat\/(turn|clear)$/, auth: "session", mode: "panel", readMax: 48 * 1024 },
+  { method: "POST", re: /^\/panel\/api\/chat\/rules$/, auth: "session", mode: "panel", readMax: 320 * 1024, maxBody: 320 * 1024 },
 ];
 
 export function matchRoute(method, path) {
@@ -112,6 +117,7 @@ export function pageResponse(html, frameAncestors) {
 const PANEL_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/panel.js"></script></body></html>`;
 const SETUP_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/setup.js"></script></body></html>`;
 
+const CHAT_HTML = PANEL_HTML.replace("/assets/panel.js", "/assets/chat.js");
 const PROVE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/prove.js"></script></body></html>`;
 
 // BL#21754: a plain landing page at "/" -- the product name, what this address is, and a link back to BasalMind. Built only from the
@@ -129,6 +135,7 @@ function serveStatic(route, match, url, env) {
     // /panel is framed by the app origin only; /open is the same code top-level.
     return pageResponse(PANEL_HTML, match[1] === "panel" ? appOrigin(env) : "'none'");
   }
+  if (route.page === "chat") return pageResponse(CHAT_HTML, appOrigin(env));      // framed by the app origin only, like /panel
   if (route.page === "setup") return pageResponse(SETUP_HTML, "'none'");
   if (route.page === "prove") return pageResponse(PROVE_HTML, "'none'");
   if (url.pathname === "/assets/config.js") {
@@ -665,7 +672,7 @@ export class PodRoot extends DurableObject {
         if (c.req.method === "POST") {
           let raw;
           try {
-            raw = new TextDecoder("utf-8", { fatal: true }).decode(await readBodyCapped(c.req.raw, c.req.path.endsWith("/ops") ? 32 * 1024 : 16 * 1024));      // one long journal entry
+            raw = new TextDecoder("utf-8", { fatal: true }).decode(await readBodyCapped(c.req.raw, matchRoute("POST", c.req.path)?.route.readMax ?? (c.req.path.endsWith("/ops") ? 32 * 1024 : 16 * 1024)));      // one long journal entry
           } catch (e) {
             if (e instanceof BodyTooLarge) return jsonResponse({ error: "too_large" }, 413);
             return jsonResponse({ error: "bad_json" }, 400);
@@ -728,6 +735,13 @@ export class PodRoot extends DurableObject {
     app.get("/panel/api/facet/journal/smart", sess(async () => this.facetCall("smart", "journal")));
     app.post("/panel/api/facet/journal/smart", sess(async (c, b) => this.facetCall("setSmart", "journal", b)));
     app.post("/panel/api/facet/journal/search", sess(async (c, b) => this.facetCall("smartSearch", "journal", b)));
+    // Own-AI chat (src/chat_turn.js): the person's unlocked pod AND BasalMind's signature on the turn.
+    const sql = (q, ...b) => this.sql(q, ...b);
+    const reach = (method, facet, body) => this.facetCall(method, facet, body);
+    app.post("/panel/api/chat/turn", sess((c, b) => chatTurn({ ctx: this.ctx, env: this.env, sql, facet: reach, publicKeys: this.registryAuthorityKeys(), origin: podOriginOf(this.env)?.origin }, b)));
+    app.post("/panel/api/chat/rules", sess((c, b) => takeRules(sql, b.file, Date.now())));
+    app.post("/panel/api/chat/clear", sess(() => clearLog(this.ctx, sql)));
+    app.get("/panel/api/chat/log", sess(() => readLog(sql, reach)));
     // Delete all: a FRESH passkey tap even while unlocked (the remove-device pattern), and only for a facet that offers it.
     const erasable = (c) => {
       const f = facetOf(c);
@@ -749,6 +763,8 @@ export class PodRoot extends DurableObject {
   async facetCall(method, facet, body) {
     const r = await this.facetStub(facet).call(method, facet, body);
     if (r && r.__error) throw new FacetError(r.status, r.__error);
+    // a changed, un-marked or deleted entry takes the chat replies that drew on it along; a miss here is caught before the chat is read or used again
+    if (["apply", "undo", "forget", "erase"].includes(method)) await reconcile((q, ...b) => this.sql(q, ...b), (m, f, b) => this.facetCall(m, f, b)).catch(() => {});
     return r;
   }
 

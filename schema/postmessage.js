@@ -15,6 +15,8 @@
 //                             https://<pod>/setup/add top-level (no allow-popups; 1.7)
 //   smart_search_ask {nonce}  the person asked to turn Smarter search on: the PAGE shows the words, records the yes and answers
 //   smart_search_off          the person switched it off (the page records the withdrawal)
+//   open_source {id}          (0.1.6) the person tapped a plan's source link: the PAGE opens the address it holds for that id, from its own list
+//                             (no allow-popups; a pod never names the address)
 // Into the panel (from BasalMind's page):
 //   smart_search_ok {nonce, version}  the answer to THIS panel's pending ask; any other is ignored, so the page alone never turns it on
 //   show {facet, list?}       switch the open tile without a reload (keeps the session)
@@ -38,6 +40,7 @@ export const PanelOut = z.union([
   z.strictObject({ type: z.literal("add_device") }),
   z.strictObject({ type: z.literal("smart_search_ask"), nonce: z.uuid() }),
   z.strictObject({ type: z.literal("smart_search_off") }),
+  z.strictObject({ type: z.literal("open_source"), id: Field() }),
 ]);
 
 export const PanelIn = z.union([
