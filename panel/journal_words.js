@@ -13,7 +13,7 @@ export const RELATED = [
   "work job",
 ].map((line) => line.split(" "));
 
-const IRREGULAR = { slept: "sleep", drank: "drink", drunk: "drink", ate: "eat", eaten: "eat", felt: "feel", woke: "wake", woken: "wake", ran: "run" };
+const IRREGULAR = { slept: "sleep", drank: "drink", drunk: "drink", ate: "eat", eaten: "eat", felt: "feel", woke: "wake", woken: "wake", ran: "run", wine: "wine", wines: "wine" };      // "wine" must not meet "win"
 
 // One plain form of an English word, for comparing two words ("sleeping", "sleepy", "slept" -> "sleep"). Not a dictionary: it only has to treat both sides alike.
 export function stem(word) {

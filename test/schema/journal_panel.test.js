@@ -122,6 +122,10 @@ describe("search finds word forms and related words (Jonah 2026-12-20)", () => {
     expect(days("porch")).toEqual([]);
     expect(days("sl zz")).toEqual([]);
   });
+  it("a drink word never finds a small win", () => {
+    const won = [e("2026-12-05", "Small win today, I keep winning", "tobacco")];
+    for (const q of ["drink", "beer", "alcohol", "wine"]) expect(searchEntries(won, q)).toEqual([]);
+  });
   it("pairs stem alike", () => {
     for (const [a, b] of [["sleepy", "slept"], ["smoking", "smoke"], ["vaping", "vape"], ["cravings", "craving"], ["urges", "urge"], ["worried", "worry"], ["napped", "nap"], ["drank", "drinks"]]) expect([a, stem(a)]).toEqual([a, stem(b)]);
   });
