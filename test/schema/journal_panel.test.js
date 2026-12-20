@@ -1,7 +1,7 @@
 // cutback-journal-1: what the journal screen does with entries, and that it tells BasalMind's page nothing.
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-import { searchEntries, exportText, exportJson, both, PRIVATE_INPUT } from "../../panel/journal.js";
+import { searchEntries, exportText, exportJson, both, preview, ALWAYS, VOICE_WHO, PRIVATE_INPUT } from "../../panel/journal.js";
 import { PROMPTS, promptText } from "../../panel/journal_prompts.js";
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
@@ -84,5 +84,23 @@ describe("older browsers", () => {
     for (const p of readdirSync(new URL("../../panel/", import.meta.url))) {
       if (p.endsWith(".js") && p !== "journal_rules.js") expect(read("panel/" + p).includes("(?<"), p).toBe(false);
     }
+  });
+});
+
+describe("0.1.4 screen", () => {
+  it("a card previews the first line only", () => {
+    expect(preview("one line")).toBe("one line");
+    expect(preview("\n first \nsecond")).toBe("first ...");
+    expect(preview("")).toBe("");
+  });
+  it("the 911 / 988 line is never released from the bottom", () => {
+    const css = read("panel/panel.css");
+    expect(css).toContain('.panel.journal > [data-role="journal-helpline"], .panel.journal-form > [data-role="journal-helpline"] { position: sticky;');
+    expect(css).not.toMatch(/journal-help[^{]*journal-helpline[^{]*\{[^}]*position:\s*static/);
+  });
+  it("the words Jonah asked for, and no inline style in the panel scripts", () => {
+    expect(ALWAYS).toBe("If you are having an emergency, call 911.");
+    expect(VOICE_WHO).toBe("Voice typing is done by your phone's maker (Apple or Google).");
+    for (const p of ["panel/journal.js", "panel/panel.js"]) expect(read(p)).not.toMatch(/setAttribute\("style"|innerHTML/);
   });
 });

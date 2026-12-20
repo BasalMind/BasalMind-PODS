@@ -4,7 +4,7 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
-import { makeJournal, PRIVATE_INPUT } from "/assets/journal.js";
+import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, COUNT_FROM } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 
 const FRAMED = window.parent !== window;
@@ -501,8 +501,9 @@ function openForm(list, mode, item) {
 function viewForm() {
   const F = S.form;
   const l = F.list;
-  const wrap = el("div", { class: S.facet === "journal" ? "panel journal-form" : "panel" });
-  wrap.append(el("h2", { text: (F.mode === "add" ? listLabels(l).add_label || "Add" : "Edit") + " - " + listTitle(l) }));
+  const isJournal = S.facet === "journal";
+  const wrap = el("div", { class: isJournal ? "panel journal-form" : "panel" });
+  if (!isJournal) wrap.append(el("h2", { text: (F.mode === "add" ? listLabels(l).add_label || "Add" : "Edit") + " - " + listTitle(l) }));
   const form = el("form", { class: "form", novalidate: true });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -510,7 +511,7 @@ function viewForm() {
   });
   const err = el("div", { class: "error", role: "alert", "aria-live": "assertive" });
   err.textContent = F.error;
-  const prompts = S.facet === "journal" ? journal.promptField(F) : null;
+  const prompts = isJournal ? journal.promptField(F) : null;
   for (const f of specFields(l)) {
     if (prompts && f.name === "prompt") {
       form.append(prompts.node);
@@ -546,26 +547,37 @@ function viewForm() {
       const inp = long ? el("textarea", { id, "data-field": f.name, maxlength: f.max, rows: 8, ...quiet })
         : el("input", { type: "text", id, "data-field": f.name, maxlength: f.max, ...quiet });
       inp.value = F.values[f.name] || "";
+      const count = isJournal && long ? el("p", { class: "journal-note journal-count" }) : null;
+      const counted = () => {
+        if (!count) return;
+        const left = f.max - inp.value.length;
+        count.setAttribute("aria-live", left % 100 === 0 ? "polite" : "off");      // a screen reader hears each hundred, not each key
+        count.textContent = left <= COUNT_FROM ? left + " characters left" : "";
+      };
       inp.addEventListener("input", () => {
         F.values[f.name] = inp.value;
+        counted();
       });
-      form.append(el("div", { class: "field" }, el("label", { for: id, text: label + (f.required ? "" : " (optional)") }), inp));
+      counted();
+      // With a phone's keyboard open the frame is short: the text box comes into view, Save stays pinned above it.
+      if (isJournal && long) inp.addEventListener("focus", () => setTimeout(() => { if (document.activeElement === inp && !F.error) inp.scrollIntoView({ block: "nearest" }); }, 300));      // never over an error message
+      const cls = !isJournal ? "field" : long ? "field journal-textfield" : f.name === "day" ? "field journal-day" : "field";
+      form.append(el("div", { class: cls }, el("label", { for: id, text: label + (f.required ? "" : " (optional)") }), inp,
+        count, isJournal && long ? el("p", { class: "journal-note", text: VOICE_TIP }) : null, isJournal && long ? el("p", { class: "journal-note", text: VOICE_WHO }) : null));
     }
   }
-  form.append(err);
-  form.append(
-    el(
-      "div",
-      { class: "row" },
-      el("button", { type: "submit", class: "primary", id: "save", text: "Save", disabled: F.saving }),
-      btn("Cancel", () => {
-        S.form = null;
-        setView("list");
-      })
-    )
-  );
-  wrap.append(form, receiptEl);
-  if (S.facet === "journal") wrap.append(journal.formHelp(F));
+  const save = el("button", { type: "submit", class: "primary", id: "save", text: "Save", disabled: F.saving });
+  const cancel = btn("Cancel", () => {
+    S.form = null;
+    setView("list");
+  });
+  if (isJournal) {      // Save and Cancel stay at the top, so neither the phone's keyboard nor a long entry hides them
+    form.prepend(el("div", { class: "journal-formbar" }, cancel, el("h2", { text: F.mode === "add" ? "Write an entry" : "Edit entry" }), save), err, journal.flagBox());
+    wrap.append(form, receiptEl, journal.formFoot(F));
+  } else {
+    form.append(err, el("div", { class: "row" }, save, cancel));
+    wrap.append(form, receiptEl);
+  }
   renderReceipt();
   queueMicrotask(() => {
     if (F.error) return err.scrollIntoView({ block: "center" });
@@ -588,7 +600,9 @@ async function doSave() {
         F.error = "Fill in: " + fieldLabel(l, f.name);
         const bad = document.querySelector('[data-field="' + f.name + '"]');
         document.querySelector(".error[role=alert]").textContent = F.error;
-        if (bad && (bad.tagName === "INPUT" || bad.tagName === "TEXTAREA")) bad.focus();
+        if (bad && (bad.tagName === "INPUT" || bad.tagName === "TEXTAREA")) bad.focus({ preventScroll: true });
+        const jf = document.querySelector(".panel.journal-form");
+        if (jf) jf.scrollTop = 0;      // the error and the safety box lead the form: both are on screen, under Save and over the 911 line
         return;
       }
       continue;
@@ -598,7 +612,8 @@ async function doSave() {
   if (S.facet === "journal" && !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) {
     F.error = "Use the date as YYYY-MM-DD.";
     document.querySelector(".error[role=alert]").textContent = F.error;
-    document.querySelector('[data-field="day"]').focus();
+    document.querySelector('[data-field="day"]').focus({ preventScroll: true });
+    document.querySelector(".panel.journal-form").scrollTop = 0;
     return;
   }
   const op = F.mode === "add" ? { op: "add", list: l, id: F.itemId, value } : { op: "set", list: l, id: F.itemId, value };

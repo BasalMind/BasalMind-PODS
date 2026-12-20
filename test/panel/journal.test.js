@@ -21,10 +21,14 @@ const tables = () => runInDurableObject(store(), async (inst, state) =>
   ["journal_entries", "journal_ops", "facet_op_prior", "facet_receipts"].map((t) => [...state.storage.sql.exec(`SELECT * FROM ${t};`)].length));
 
 describe("journal", () => {
-  it("writes and reads an entry of up to 3000 characters; a longer one is refused", async () => {
+  it("5000 characters save whatever their bytes: 3-byte script, and control characters JSON writes as 6 bytes each", async () => {
     const { token } = await ready();
-    expect((await write(token, entry("x".repeat(3000)))).status).toBe(200);
-    expect((await write(token, entry("x".repeat(3001)))).status).toBe(400);
+    for (const text of ["\u6f22".repeat(5000), "a" + "\u0001".repeat(4998) + "b"]) expect((await write(token, entry(text))).status).toBe(200);
+  });
+  it("writes and reads an entry of up to 5000 characters; a longer one is refused", async () => {
+    const { token } = await ready();
+    expect((await write(token, entry("x".repeat(5000)))).status).toBe(200);
+    expect((await write(token, entry("x".repeat(5001)))).status).toBe(400);
     const r = await call("/panel/api/facet/journal", { method: "GET", token });
     expect(r.json.lists.entries).toHaveLength(1);
     expect((await call("/panel/api/facet/journal", { method: "GET" })).status).toBe(401);

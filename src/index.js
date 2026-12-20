@@ -663,7 +663,7 @@ export class PodRoot extends DurableObject {
         if (c.req.method === "POST") {
           let raw;
           try {
-            raw = new TextDecoder("utf-8", { fatal: true }).decode(await readBodyCapped(c.req.raw, 16 * 1024));
+            raw = new TextDecoder("utf-8", { fatal: true }).decode(await readBodyCapped(c.req.raw, c.req.path.endsWith("/ops") ? 32 * 1024 : 16 * 1024));      // one long journal entry
           } catch (e) {
             if (e instanceof BodyTooLarge) return jsonResponse({ error: "too_large" }, 413);
             return jsonResponse({ error: "bad_json" }, 400);

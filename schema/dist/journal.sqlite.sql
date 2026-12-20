@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS journal_entries (
   "thing" TEXT NOT NULL CHECK ("thing" IS NULL OR ("thing" IN ('alcohol', 'doomscrolling', 'something_else', 'tobacco', 'vaping'))),
   "day" TEXT NOT NULL CHECK ("day" IS NULL OR (length("day") >= 1 AND length("day") <= 10)),
   "prompt" TEXT CHECK ("prompt" IS NULL OR (length("prompt") >= 1 AND length("prompt") <= 8)),
-  "text" TEXT NOT NULL CHECK ("text" IS NULL OR (length("text") >= 1 AND length("text") <= 3000)),
+  "text" TEXT NOT NULL CHECK ("text" IS NULL OR (length("text") >= 1 AND length("text") <= 5000)),
   "updated_at" TEXT NOT NULL
 );
 
