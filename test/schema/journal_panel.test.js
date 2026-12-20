@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { searchEntries, exportText, exportJson, both, preview, ALWAYS, VOICE_WHO, PRIVATE_INPUT } from "../../panel/journal.js";
 import { PROMPTS, promptText } from "../../panel/journal_prompts.js";
+import { stem } from "../../panel/journal_words.js";
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 const items = [
@@ -22,7 +23,7 @@ describe("journal screen", () => {
     for (const it of items) expect(exportText(items)).toContain(it.text);
   });
   it("no network call, storage, log or message of its own; saves and undos are never announced", () => {
-    for (const p of ["panel/journal.js", "panel/journal_safety.js", "panel/journal_rules.js", "panel/journal_prompts.js"]) {
+    for (const p of ["panel/journal.js", "panel/journal_safety.js", "panel/journal_rules.js", "panel/journal_prompts.js", "panel/journal_words.js"]) {
       const s = read(p);
       for (const bad of ["fetch(", "XMLHttpRequest", "sendBeacon", "postMessage", "localStorage", "sessionStorage", "indexedDB", "console.", "WebSocket", "innerHTML"]) {
         expect(s.includes(bad), `${p}: ${bad}`).toBe(false);
@@ -102,5 +103,26 @@ describe("0.1.4 screen", () => {
     expect(ALWAYS).toBe("If you are having an emergency, call 911.");
     expect(VOICE_WHO).toBe("Voice typing is done by your phone's maker (Apple or Google).");
     for (const p of ["panel/journal.js", "panel/panel.js"]) expect(read(p)).not.toMatch(/setAttribute\("style"|innerHTML/);
+  });
+});
+
+describe("search finds word forms and related words (Jonah 2026-12-20)", () => {
+  const e = (day, text, thing = "alcohol") => ({ id: day, thing, day, text, updated_at: day });
+  const items = [e("2026-12-01", "I slept badly"), e("2026-12-02", "Rest day"), e("2026-12-03", "Had two beers at Sam's"), e("2026-12-04", "I was napping", "vaping")];
+  const days = (q) => searchEntries(items, q).map((i) => i.day.slice(-2));
+  it("the typed word first, then other forms and related words", () => {
+    expect(days("rest")).toEqual(["02", "04", "01"]);
+    expect(days("sleeping")).toEqual(["04", "02", "01"]);
+    expect(days("drinking beer")).toEqual(["03"]);
+  });
+  it("related words are matched in the person's text only, never through the topic name", () => {
+    expect(days("drink")).toEqual(["03"]);
+  });
+  it("an unrelated or very short word still finds nothing", () => {
+    expect(days("porch")).toEqual([]);
+    expect(days("sl zz")).toEqual([]);
+  });
+  it("pairs stem alike", () => {
+    for (const [a, b] of [["sleepy", "slept"], ["smoking", "smoke"], ["vaping", "vape"], ["cravings", "craving"], ["urges", "urge"], ["worried", "worry"], ["napped", "nap"], ["drank", "drinks"]]) expect([a, stem(a)]).toEqual([a, stem(b)]);
   });
 });

@@ -4,7 +4,7 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
-import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, COUNT_FROM } from "/assets/journal.js";
+import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 
 const FRAMED = window.parent !== window;
@@ -550,11 +550,12 @@ function viewForm() {
       const count = isJournal && long ? el("p", { class: "journal-note journal-count" }) : null;
       const counted = () => {
         if (!count) return;
-        const left = f.max - inp.value.length;
-        count.setAttribute("aria-live", left % 100 === 0 ? "polite" : "off");      // a screen reader hears each hundred, not each key
-        count.textContent = left <= COUNT_FROM ? left + " characters left" : "";
+        const left = Math.max(0, f.max - inp.value.length);
+        count.setAttribute("aria-live", left % 100 === 0 && left < f.max ? "polite" : "off");      // a screen reader hears each hundred, not each key
+        count.textContent = left + " characters left";
       };
-      inp.addEventListener("input", () => {
+      // compositionend too: some phone keyboards and dictation finish their words without a last "input".
+      for (const type of ["input", "compositionend"]) inp.addEventListener(type, () => {
         F.values[f.name] = inp.value;
         counted();
       });
@@ -562,8 +563,9 @@ function viewForm() {
       // With a phone's keyboard open the frame is short: the text box comes into view, Save stays pinned above it.
       if (isJournal && long) inp.addEventListener("focus", () => setTimeout(() => { if (document.activeElement === inp && !F.error) inp.scrollIntoView({ block: "nearest" }); }, 300));      // never over an error message
       const cls = !isJournal ? "field" : long ? "field journal-textfield" : f.name === "day" ? "field journal-day" : "field";
-      form.append(el("div", { class: cls }, el("label", { for: id, text: label + (f.required ? "" : " (optional)") }), inp,
-        count, isJournal && long ? el("p", { class: "journal-note", text: VOICE_TIP }) : null, isJournal && long ? el("p", { class: "journal-note", text: VOICE_WHO }) : null));
+      const lab = el("label", { for: id, text: label + (f.required ? "" : " (optional)") });
+      form.append(el("div", { class: cls }, count ? el("div", { class: "journal-labelrow" }, lab, count) : lab, inp,
+        isJournal && long ? el("p", { class: "journal-note", text: VOICE_TIP }) : null, isJournal && long ? el("p", { class: "journal-note", text: VOICE_WHO }) : null));
     }
   }
   const save = el("button", { type: "submit", class: "primary", id: "save", text: "Save", disabled: F.saving });
@@ -706,6 +708,9 @@ async function doForget() {
 }
 
 // ---------- devices ----------
+// Back from the "add a device" tab: the open list reads itself again, so the new device shows.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.view === "devices") doDevices(); });
+
 async function doDevices() {
   const r = await guarded(() => api("/panel/api/passkeys", { method: "GET", auth: true }), doDevices);
   if (!r) return;
@@ -768,7 +773,7 @@ function doAddDevice() {
     const dm = document.querySelector(".panel .error[role=alert]");
     if (dm && S.view === "devices") dm.textContent = S.msg;
   } else {
-    location.assign("/setup/add");
+    location.assign("/setup/add#back=" + encodeURIComponent(S.facet));
   }
 }
 

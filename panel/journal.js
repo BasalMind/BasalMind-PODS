@@ -3,15 +3,15 @@
 import { makeSafety } from "./journal_safety.js";
 import { SAFETY_DATA } from "./journal_rules.js";
 import { PROMPTS, promptText } from "./journal_prompts.js";
+import { stemsOf, wordMatches } from "./journal_words.js";
 
 export const PAGE = 10;
 export const NOTE_NOT_STORED = "BasalMind does not store what you keep here. It is kept in your own pod, in your own Cloudflare account.";
 export const NOTE_SECURE = "You are in charge of keeping your Cloudflare account and your devices secure.";
-export const NOTE_SEARCH = "Search looks for your words on this device. It does not interpret them or give advice.";
+export const NOTE_SEARCH = "Search looks for your words, other forms of them and a few related words, on this device. It gives no advice.";      // DRAFT
 export const ALWAYS = "If you are having an emergency, call 911.";
 export const VOICE_TIP = "Tip: tap the microphone on your keyboard to talk instead of type.";      // DRAFT
 export const VOICE_WHO = "Voice typing is done by your phone's maker (Apple or Google).";      // DRAFT, counsel list
-export const COUNT_FROM = 500;      // "characters left" shows from here to the end
 export const SEARCH_MAX = 500;
 export const NOT_DELETED = "Nothing was deleted. Try again.";
 export const DELETE_UNSURE = "We couldn't confirm whether your entries were deleted. Open your journal again to check.";
@@ -27,11 +27,19 @@ export function preview(text) {
 
 const fold = (s) => String(s || "").normalize("NFKC").toLowerCase();
 
-// Every word the person typed must appear in the entry. Newest day first. No score, no ranking claim.
+// Every word the person typed must be found in the entry. Entries with the typed words themselves come first, then those found only by another
+// word form or a related word (in the person's own text, never in our question or topic name). Newest day first within each.
 export function searchEntries(items, query) {
   const words = fold(query).split(/\s+/).filter(Boolean);
-  const hit = (it) => words.every((w) => fold(promptText(it.prompt) + " " + it.text + " " + it.day + " " + String(it.thing).replace(/_/g, " ")).includes(w));
-  return items.filter(hit).sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(b.updated_at).localeCompare(String(a.updated_at)));
+  const exact = [], near = [];
+  for (const it of items) {
+    const all = fold(promptText(it.prompt) + " " + it.text + " " + it.day + " " + String(it.thing).replace(/_/g, " "));
+    if (words.every((w) => all.includes(w))) { exact.push(it); continue; }
+    const stems = stemsOf(fold(it.text));
+    if (words.every((w) => all.includes(w) || wordMatches(w, stems))) near.push(it);
+  }
+  const newest = (a, b) => String(b.day).localeCompare(String(a.day)) || String(b.updated_at).localeCompare(String(a.updated_at));
+  return [...exact.sort(newest), ...near.sort(newest)];
 }
 
 export const exportJson = (items) => JSON.stringify({ entries: items }, null, 2) + "\n";
