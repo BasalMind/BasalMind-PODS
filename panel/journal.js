@@ -32,7 +32,7 @@ export function buildSafety(data) {
   } catch (e) {
     made = {
       check: (t) => (String(t || "").trim() ? "self_harm_emergency" : null),
-      lines: (kind) => (kind ? [data.emergencyLine, data.crisisText, data.crisisLine] : []),
+      lines: (kind) => (kind ? [data.emergencyLine, data.crisisText] : []),
       helplines: data.helplines, crisisLine: data.crisisLine,
     };
   }

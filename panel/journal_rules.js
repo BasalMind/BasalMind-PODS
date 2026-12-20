@@ -1,8 +1,8 @@
 // Generated from BasalMind core basaltribe/pod_safety_rules.json (test/vectors holds the same file). Do not edit.
 export const SAFETY_DATA = {
  "crisisLine": "Call or text 988 (Suicide & Crisis Lifeline).",
- "crisisText": "I hear you, and I'm glad you told me. I want to be honest with you: I'm an app, not a crisis service, and I'm not equipped to help you through this safely on my own. Please reach out to people who are trained to help. You can find a free, confidential helpline near you at findahelpline.com. If you're in immediate danger, please contact your local emergency services right now. You matter, and there are people ready to help you through this.",
- "emergencyLine": "This may be an emergency. Call 911 now. I am an AI and cannot help in an emergency.",
+ "crisisText": "If you are thinking about suicide or hurting yourself, call or text 988 now. In an emergency, call 911.",
+ "emergencyLine": "This may be an emergency. Call 911 now.",
  "helplines": {
   "alcohol": {
    "contact": "1-800-662-4357",

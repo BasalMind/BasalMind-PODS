@@ -59,11 +59,11 @@ export function makeSafety(data) {
     return harm ? "self_harm" : null;
   }
 
-  // The fixed lines for a result: 911 first, then the crisis words (BasalMind's order).
+  // The fixed lines for a result: 911 first, then the crisis words. Plain journal wording; only the detection is chat's.
   function lines(kind) {
     const out = [];
     if (kind === "emergency" || kind === "self_harm_emergency") out.push(data.emergencyLine);
-    if (kind === "self_harm" || kind === "self_harm_emergency") out.push(data.crisisText, data.crisisLine);
+    if (kind === "self_harm" || kind === "self_harm_emergency") out.push(data.crisisText);
     return out;
   }
   return { check, lines, helplines: data.helplines, crisisLine: data.crisisLine };
