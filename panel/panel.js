@@ -4,11 +4,14 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
+import { makeJournal } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 
 const FRAMED = window.parent !== window;
 const TIMEOUT_MS = 3000;
 const HEIGHTS = { locked: 320, list: 560, form: 720 };
+// cutback-journal-1: facets whose saves BasalMind's page is never told about (when and how often someone writes is theirs alone).
+const QUIET_FACETS = ["journal"];
 const NAME_RE = /^[a-z][a-z0-9_]{1,31}$/;
 const FIELD_RE = /^[a-z][a-z0-9_]{0,63}$/;
 const EVENT_TEXT = {
@@ -49,6 +52,7 @@ function facetFromPath() {
 // ---------- messages out / in ----------
 function send(msg) {
   if (!FRAMED) return;
+  if ((msg.type === "saved" || msg.type === "undone") && QUIET_FACETS.includes(msg.facet)) return;
   window.parent.postMessage(msg, APP_ORIGIN);
 }
 function sendHeight(px) {
@@ -89,6 +93,7 @@ function onShow(m) {
   if (!FACETS[m.facet]) return;
   const changed = m.facet !== S.facet;
   S.facet = m.facet;
+  journal.reset();
   const lists = Object.keys(FACETS[m.facet].lists);
   S.list = m.list && lists.includes(m.list) ? m.list : lists[0];
   S.form = null;
@@ -144,6 +149,7 @@ async function api(path, { method = "POST", body, auth = false } = {}) {
 
 function dropToken() {
   const was = token !== null;
+  journal.reset();
   token = null;
   S.data = null;
   S.form = null;
@@ -213,7 +219,8 @@ function setView(v) {
 }
 function render() {
   app.textContent = "";
-  const fn = { locked: viewLocked, summary: viewSummary, list: viewList, form: viewForm, devices: viewDevices, down: viewDown }[S.view];
+  const list = S.facet === "journal" ? () => journal.view() : viewList;
+  const fn = { locked: viewLocked, summary: viewSummary, list, form: viewForm, devices: viewDevices, down: viewDown }[S.view];
   app.append(fn());
   sendHeight(viewHeight());
 }
@@ -459,6 +466,7 @@ async function loadFacet() {
 // ---------- add / edit form ----------
 function newForm(list, mode, item) {
   const values = {};
+  if (!item && S.facet === "journal") values.day = journal.today();
   if (item) for (const f of specFields(list)) if (item[f.name] != null) values[f.name] = String(item[f.name]);
   return { list, mode, itemId: item ? item.id : crypto.randomUUID(), values, error: "", saving: false, attempt: null };
 }
@@ -494,7 +502,7 @@ function viewForm() {
             "data-field": f.name,
             "data-value": v,
             "aria-pressed": F.values[f.name] === v ? "true" : "false",
-            text: cap(v),
+            text: cap(v.replace(/_/g, " ")),
             onclick: () => {
               F.values[f.name] = F.values[f.name] === v && !f.required ? "" : v;
               for (const p of pills.children) p.setAttribute("aria-pressed", p.getAttribute("data-value") === F.values[f.name] ? "true" : "false");
@@ -505,7 +513,9 @@ function viewForm() {
       group.append(pills);
       form.append(group);
     } else {
-      const inp = el("input", { type: "text", id, "data-field": f.name, maxlength: f.max, autocomplete: "off" });
+      const long = f.max > 500;
+      const inp = long ? el("textarea", { id, "data-field": f.name, maxlength: f.max, rows: 8, autocomplete: "off" })
+        : el("input", { type: "text", id, "data-field": f.name, maxlength: f.max, autocomplete: "off" });
       inp.value = F.values[f.name] || "";
       inp.addEventListener("input", () => {
         F.values[f.name] = inp.value;
@@ -526,9 +536,10 @@ function viewForm() {
     )
   );
   wrap.append(form, receiptEl);
+  if (S.facet === "journal") wrap.append(journal.formHelp(F));
   renderReceipt();
   queueMicrotask(() => {
-    const first = form.querySelector("input[type=text]");
+    const first = form.querySelector("textarea, input[type=text]");
     if (first && !first.value) first.focus();
   });
   return wrap;
@@ -546,7 +557,7 @@ async function doSave() {
         F.error = "Fill in: " + fieldLabel(l, f.name);
         const bad = document.querySelector('[data-field="' + f.name + '"]');
         document.querySelector(".error[role=alert]").textContent = F.error;
-        if (bad && bad.tagName === "INPUT") bad.focus();
+        if (bad && (bad.tagName === "INPUT" || bad.tagName === "TEXTAREA")) bad.focus();
         return;
       }
       continue;
@@ -571,6 +582,7 @@ async function doSave() {
     F.error = e instanceof NetError ? "Your private space isn't answering right now." : "Couldn't save. Try again.";
     return render();
   }
+  if (S.facet === "journal") journal.saved(value);
   S.form = null;
   const r = { receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false };
   setReceipt(r);
@@ -694,6 +706,21 @@ function doAddDevice() {
     location.assign("/setup/add");
   }
 }
+
+// ---------- journal (cutback-journal-1) ----------
+async function eraseAll() {
+  const base = "/panel/api/facet/" + S.facet + "/erase";
+  const begin = await api(base + "/begin", { auth: true, body: {} });
+  const a = await assertion(begin);
+  await api(base, { auth: true, body: { assertion: a } });
+  setReceipt(null);
+  await refreshQuiet();
+}
+const journal = makeJournal({
+  el, btn, render: () => render(), framed: FRAMED, footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  items: () => (S.data && S.data.lists ? S.data.lists.entries || [] : []),
+  add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll,
+});
 
 // ---------- start ----------
 render();

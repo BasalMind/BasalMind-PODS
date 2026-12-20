@@ -1,0 +1,35 @@
+// cutback-journal-1: what the journal screen does with entries, and that it tells BasalMind's page nothing.
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { searchEntries, exportText } from "../../panel/journal.js";
+
+const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
+const items = [
+  { thing: "alcohol", day: "2026-12-01", updated_at: "a", text: "Skipped the bar, walked home" },
+  { thing: "doomscrolling", day: "2026-12-03", updated_at: "b", text: "Phone ruined my SLEEP again" },
+  { thing: "something_else", day: "2026-12-02", updated_at: "c", text: "Sugar at work" },
+];
+
+describe("journal screen", () => {
+  it("word search: every word, any case, newest day first", () => {
+    expect(searchEntries(items, "").map((i) => i.day)).toEqual(["2026-12-03", "2026-12-02", "2026-12-01"]);
+    expect(searchEntries(items, "sleep phone")).toHaveLength(1);
+    expect(searchEntries(items, "something else")[0].thing).toBe("something_else");
+    expect(searchEntries(items, "sleep bar")).toEqual([]);
+  });
+  it("the download holds every entry", () => {
+    for (const it of items) expect(exportText(items)).toContain(it.text);
+  });
+  it("no network call, storage, log or message of its own; saves and undos are never announced", () => {
+    for (const p of ["panel/journal.js", "panel/journal_safety.js", "panel/journal_rules.js"]) {
+      const s = read(p);
+      for (const bad of ["fetch(", "XMLHttpRequest", "sendBeacon", "postMessage", "localStorage", "sessionStorage", "indexedDB", "console.", "WebSocket", "innerHTML"]) {
+        expect(s.includes(bad), `${p}: ${bad}`).toBe(false);
+      }
+    }
+    const panel = read("panel/panel.js");
+    expect(panel).toContain('const QUIET_FACETS = ["journal"];');
+    expect(panel).toContain('if ((msg.type === "saved" || msg.type === "undone") && QUIET_FACETS.includes(msg.facet)) return;');
+    expect(panel.match(/postMessage\(/g)).toHaveLength(1);
+  });
+});

@@ -1,5 +1,15 @@
 // Plain, short US English labels for the pod panel. Keys follow schema/facets.
 export const LABELS = {
+  journal: {
+    title: "Journal",
+    lists: {
+      entries: {
+        title: "Entries",
+        add_label: "Write an entry",
+        fields: { thing: "About", day: "Date", text: "What I want to remember" },
+      },
+    },
+  },
   health: {
     title: "Health notes",
     lists: {

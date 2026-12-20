@@ -495,6 +495,10 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
     return { ok: true };
   }
 
+  async function confirmErase(s, assertion) {
+    await verifyPasskeyAssertion(assertion, "erase", "frame", s.credentialId);
+  }
+
   // Add a device (top-level /setup/add): fresh get() -> register challenge bound
   // to that credential -> create() within the challenge lifetime.
   async function addAssert(assertion) {
@@ -539,6 +543,6 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
   return {
     meta, appendLog, verifyLogChain, noteCodeVersion, issueChallenge, checkChallenge,
     setupBegin, setupFinish, begin, unlockFinish, session, lock, ackSummary, verifyPasskeyAssertion,
-    listPasskeys, removePasskey, addAssert, addFinish, status, grantFromEnv,
+    listPasskeys, removePasskey, confirmErase, addAssert, addFinish, status, grantFromEnv,
   };
 }

@@ -25,11 +25,14 @@ import { canonicalJson } from "../schema/canonical.js";
 import { facet as health } from "../schema/facets/health.js";
 import { facet as money } from "../schema/facets/money.js";
 import { facet as memoir } from "../schema/facets/memoir.js";
+import { facet as journal } from "../schema/facets/journal.js";
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
 export const MAX_OPS_PER_RECEIPT = 20;
 
-const DEFS = { health, money, memoir };
+const DEFS = { health, money, memoir, journal };
+// Facets a person can empty in one step (with a fresh passkey tap, src/index.js).
+export const ERASABLE_FACETS = ["journal"];
 const OP_SCHEMAS = Object.fromEntries(
   Object.keys(PANEL_FACETS).map((name) => [name, opSchema(DEFS[name])]),
 );
@@ -72,7 +75,7 @@ export class FacetStore extends DurableObject {
   // The only RPC entry (PodRoot.facetCall). Errors come back as data so their
   // status survives the RPC boundary.
   async call(method, facet, body) {
-    if (!["read", "apply", "undo"].includes(method)) return { __error: "bad_method", status: 400 };
+    if (!["read", "apply", "undo", "erase"].includes(method)) return { __error: "bad_method", status: 400 };
     try {
       return await this[method](facet, body);
     } catch (e) {
@@ -207,6 +210,20 @@ export class FacetStore extends DurableObject {
         receiptId, opsHash, JSON.stringify(opIds), null, now);
     });
     return { receipt_id: receiptId, op_ids: opIds };
+  }
+
+  // Delete all (cutback-journal-1): every entry AND every copy kept for Undo goes in one transaction. Nothing here can be undone by the panel
+  // (Cloudflare's own point-in-time recovery may still hold it for up to 30 days; BasalMind's acknowledgment says so).
+  async erase(facet) {
+    const def = this.ensure(facet);
+    if (!ERASABLE_FACETS.includes(facet)) throw new FacetError(400, "erase_not_allowed");
+    this.ctx.storage.transactionSync(() => {
+      for (const list of this.listNames(def)) this.sql(`DELETE FROM ${this.table(facet, list)};`);
+      this.sql(`DELETE FROM ${facet}_ops;`);
+      this.sql(`DELETE FROM facet_op_prior;`);
+      this.sql(`DELETE FROM facet_receipts;`);
+    });
+    return { ok: true };
   }
 
   // facet_undo: a superseding op per original op, newest first.

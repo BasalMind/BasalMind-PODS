@@ -25,7 +25,7 @@ describe("build", () => {
   it("manifest: placeholder memoir is flagged, signature null, spec_cid stable", () => {
     const m = JSON.parse(dist("manifest.json"));
     expect(m.signature).toBeNull();
-    expect(m.facets.map((f) => f.name)).toEqual(["health", "money", "memoir"]);
+    expect(m.facets.map((f) => f.name)).toEqual(["health", "money", "memoir", "journal"]);
     expect(m.facets.find((f) => f.name === "memoir")).toMatchObject({ status: "placeholder", deployable: false, version: 0 });
     expect(m.facets.find((f) => f.name === "money")).toMatchObject({ deployable: false });
     expect(m.facets.find((f) => f.name === "health")).toMatchObject({ deployable: true });
@@ -33,9 +33,9 @@ describe("build", () => {
     expect(m.spec_cid).toBe(cidOf(Buffer.from(canonicalJson(m.facets))));
     expect(m.spec_cid).toMatch(/^bafkrei[a-z2-7]+$/);
     // Re-pinned in pod-kernel-2: the manifest now carries each facet's category + generated home.
-    expect(m.spec_cid).toBe("bafkreicga3llt47btn6xejvipoo3tenxpgqics2jr3mfedh7dajne6huyi");
+    expect(m.spec_cid).toBe("bafkreiap2so52pje55fz4ut4wpyeuacuossutskzutcyyizuh7clfgkehe");
     expect(m.facets.map((f) => [f.name, f.category, f.home])).toEqual([
-      ["health", "hipaa_adjacent", "customer_pod"], ["money", "money_self_reported", "postgres"], ["memoir", "memoir_private", "customer_pod"],
+      ["health", "hipaa_adjacent", "customer_pod"], ["money", "money_self_reported", "postgres"], ["memoir", "memoir_private", "customer_pod"], ["journal", "hipaa_adjacent", "customer_pod"],
     ]);
   });
   it("cidOf is a real CIDv1 raw sha2-256 (known vector: empty bytes)", () => {

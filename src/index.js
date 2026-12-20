@@ -16,7 +16,7 @@ import { ensureServiceKey } from "./service_key.js";
 import { bytesToBase64Url } from "./encoding.js";
 import { dumpTables, buildExport } from "./export.js";
 import { InventoryFacet } from "./facets/inventory/index.js";
-import { FacetStore, FacetError, isPanelFacet, UNDO_WINDOW_MS } from "./facet_store.js";
+import { FacetStore, FacetError, isPanelFacet, ERASABLE_FACETS, UNDO_WINDOW_MS } from "./facet_store.js";
 import { createPanelAuth, setupPanelTables, PanelError, appOrigin, podOriginOf } from "./panel_auth.js";
 import { ASSETS } from "./panel_assets.generated.js";
 import { SPEC_CID } from "../schema/dist/bundle.js";
@@ -65,7 +65,7 @@ const ROUTES = [
   { method: "POST", re: /^\/panel\/api\/(lock|summary\/ack|passkeys\/remove\/begin|passkeys\/remove)$/, auth: "session", mode: "panel" },
   { method: "GET", re: /^\/panel\/api\/passkeys$/, auth: "session", mode: "panel" },
   { method: "GET", re: new RegExp(`^/panel/api/facet/${FACET_SEG}$`), auth: "session", mode: "panel" },
-  { method: "POST", re: new RegExp(`^/panel/api/facet/${FACET_SEG}/(ops|undo)$`), auth: "session", mode: "panel" },
+  { method: "POST", re: new RegExp(`^/panel/api/facet/${FACET_SEG}/(ops|undo|erase/begin|erase)$`), auth: "session", mode: "panel" },
 ];
 
 export function matchRoute(method, path) {
@@ -721,6 +721,18 @@ export class PodRoot extends DurableObject {
     app.get("/panel/api/facet/:facet", sess(async (c) => this.facetCall("read", facetOf(c))));
     app.post("/panel/api/facet/:facet/ops", sess(async (c, b) => this.facetCall("apply", facetOf(c), b)));
     app.post("/panel/api/facet/:facet/undo", sess(async (c, b) => this.facetCall("undo", facetOf(c), b)));
+    // Delete all: a FRESH passkey tap even while unlocked (the remove-device pattern), and only for a facet that offers it.
+    const erasable = (c) => {
+      const f = facetOf(c);
+      if (!ERASABLE_FACETS.includes(f)) throw new PanelError(404, "unknown_facet");
+      return f;
+    };
+    app.post("/panel/api/facet/:facet/erase/begin", sess((c, b, s) => { erasable(c); return P.begin("erase", s.credentialId); }));
+    app.post("/panel/api/facet/:facet/erase", sess(async (c, b, s) => {
+      const f = erasable(c);
+      await P.confirmErase(s, b.assertion);
+      return this.facetCall("erase", f);
+    }));
   }
 
   // RPC to the facet's own DO. FacetError crosses the RPC boundary as a plain

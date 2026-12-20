@@ -79,3 +79,15 @@ input[type="text"] { font: inherit; color: var(--text); background: var(--surfac
 .home h1 { margin-bottom: 1rem; }
 .home-link { display: inline-block; padding: 0.6rem 1rem; border-radius: var(--r-btn); background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
 .home-link:focus-visible { outline: 2px solid var(--heading); outline-offset: 2px; }
+
+/* cutback-journal-1 */
+textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-btn); padding: 8px 10px; resize: vertical; }
+.journal-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+.journal-help { border: 1px solid var(--error); border-radius: var(--r-card); padding: 8px 10px; margin: 8px 0; }
+.journal-note { color: var(--muted); font-size: 0.85rem; margin: 4px 0; }
+.journal-search { width: 100%; }
+/* the whole journal screen is one scroll area; the 911 / 988 line stays pinned at the bottom at any height */
+.panel.journal { overflow-y: auto; gap: 8px; }
+.panel.journal > * { flex: none; }
+.panel.journal .list-area { overflow: visible; }
+.panel.journal > [data-role="journal-helpline"] { position: sticky; bottom: -12px; margin: auto 0 -12px; padding: 6px 0 12px; background: var(--bg); border-top: 1px solid var(--line); }

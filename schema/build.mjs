@@ -18,9 +18,10 @@ import { itemSchema, opSchema, dataSchema } from "./lib.js";
 import { facet as health } from "./facets/health.js";
 import { facet as money } from "./facets/money.js";
 import { facet as memoir } from "./facets/memoir.js";
+import { facet as journal } from "./facets/journal.js";
 
 export const SPEC_VERSION = 1;
-export const FACETS = [health, money, memoir];
+export const FACETS = [health, money, memoir, journal];
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = join(HERE, "dist");
 
