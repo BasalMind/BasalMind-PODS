@@ -22,7 +22,7 @@ export const CHAT_DATA = {
   "lookupResult": "\\b(?:aren.?t|isn.?t|are not|is not|wasn.?t|weren.?t|not)\\s+(?:currently |actually |even )?(?:listed|in stock|showing up|on (?:the|their) (?:shelves|site))\\b|\\b(?:no results?|nothing|none)\\b[^.?!]{0,30}\\b(?:came up|came back|showed up|found|listed)\\b|\\b(?:didn.?t|did not|couldn.?t|could not|can.?t|cannot) (?:find|see|locate)\\b[^.?!]{0,40}\\b(?:at|in|on|from) (?:the|that|your|their)\\b[^.?!]{0,20}\\b(?:store|shelves|site|listing|inventory|results?)\\b",
   "navInvented": "\\b(?:settings|gear icon|preferences menu|profile tab|integrations (?:page|list|tab)|menu icon|hamburger)\\b",
   "servicePitch": "\\b(?:there(?:'|\u2019)?s|there is|check out|try out|sign up for)\\b[^.?!]{0,20}\\b(?:program|service|subscription|app|plan)\\b[^.?!]{0,20}\\b(?:called|named)\\b|\\bmeal (?:delivery|subscription|kit)s?\\b(?: service)?|\\bdelivery service\\b|\\bsubscription service\\b",
-  "shoppingListOffer": "(?:add|put|save|keep|start|make|create|build|jot|write)\\b[^.?!]{0,40}\\b(?:shopping|grocery) list|\\b(?:shopping|grocery) list\\b[^.?!]{0,30}\\b(?:for you|together)",
+  "shoppingListOffer": "(?:^|[.?!])(?=[^.?!]*?(?:(?:add(?:ed|ing)?|put(?:ting)?|save|keep|start|make|create|build|jot|write)\\b[^.?!]{0,40}\\b(?:shopping|grocery) list|\\b(?:shopping|grocery) list\\b[^.?!]{0,30}\\b(?:for you|together)))(?:(?![^.?!]*\\b(?:open|in|go to|from|under|tap|use|on)\\s+(?:the\\s+|your\\s+)?meals\\b)|(?=[^.?!]*\\b(?:i|me|my|we|us|let(?:'|\\u2019)?s)\\b))",
   "uiStep": "\\b(?:tap|tapping|press|pressing|click|clicking|hit|hitting)\\b[^.?!]{0,15}\\b(?:connect|the button|the link|the icon)\\b|\\bconnect button\\b"
  },
  "sentinel": "CRISIS_DETECTED"

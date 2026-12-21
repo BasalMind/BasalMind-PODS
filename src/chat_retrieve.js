@@ -1,12 +1,22 @@
 // Own-AI chat: THE one way the chat gets words from the journal or the plans. It reads the view ai_readable_passages (what the person marked "my own AI may
 // read this") and never a table, so nothing un-marked can be asked for, whatever a message, a model or a rule file says. No cache: a mark switched off counts
 // at the next message. How many and how long are fixed here, not by the caller.
-import { smartSearch } from "./journal_smart.js";
+import { smartSearch, QUERY_MAX } from "./journal_smart.js";
 import { sha256Hex } from "./encoding.js";
 import { stemsOf, wordMatches } from "../panel/journal_words.js";
 import { PASSAGES_MAX, PASSAGE_CHARS } from "./chat_prompt.js";
 
-export const QUERY_CHARS = 500;
+export const QUERY_CHARS = QUERY_MAX;      // counted the way smartSearch counts (UTF-16 units), so a long message with emoji still searches by meaning (BL#22516)
+
+// The message cut to QUERY_CHARS UTF-16 units, never inside a character (an emoji is 2 units).
+export function queryOf(text) {
+  let out = "";
+  for (const ch of text) {
+    if (out.length + ch.length > QUERY_CHARS) break;
+    out += ch;
+  }
+  return out;
+}
 const COMMON = new Set(("about after all and any are because been before but can could did does for from get had has have her him his how into just like more much not now "
   + "off our out over really she should some that the their them then there they this too very was were what when where which who why will with would you your").split(" "));
 
@@ -30,7 +40,7 @@ export async function chatMarks(sql) {
 
 // -> [{ entry_id, hash, kind: "journal" | "plan", day, thing, text }], best first. [] when nothing fits: passages are never sent "just in case".
 export async function chatRetrieve(sql, env, facet, body) {
-  const query = Array.from(typeof body?.q === "string" ? body.q.trim() : "").slice(0, QUERY_CHARS).join("");
+  const query = queryOf(typeof body?.q === "string" ? body.q.trim() : "").trim();
   if (!query) return [];
   // By meaning only where the person switched Smarter search on; its own cap, safety check and mark check apply. Otherwise by words.
   let ids = [];
