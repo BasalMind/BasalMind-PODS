@@ -32,7 +32,7 @@ export function installDom({ appOrigin, v2 = false }) {
   globalThis.window = win;
   const docListeners = {};
   globalThis.document = { visibilityState: "visible", addEventListener: (t, f) => { (docListeners[t] ||= []).push(f); }, body, getElementById: (id) => (id === "app" ? app : body.byId(id)), createElement: (t) => new FakeEl(t) };
-  globalThis.navigator = { credentials: { get: async () => { throw Object.assign(new Error("none"), { name: "NotAllowedError" }); } } };
+  Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: { credentials: { get: async () => { throw Object.assign(new Error("none"), { name: "NotAllowedError" }); } } } });
   const observers = [];
   const state = { seen: true, vis: true, respond: true };
   if (v2) {
