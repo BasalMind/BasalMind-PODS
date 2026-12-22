@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { ChatFrameOut, ChatIn } from "../../schema/postmessage.js";
+import core from "../vectors/pod_chat_rules_vectors.json";
 import { installDom, FakeEl } from "./fake_dom.js";
 
 const APP = "https://app.example";
@@ -117,6 +118,30 @@ describe("a message", () => {
     expect(out().map((m) => m.type)).toEqual(["submit"]);      // nothing after the reply: no done, no height, no state
     expect(JSON.stringify(out())).not.toContain("zebra");
     expect($("chat-box").disabled).toBe(false);
+  });
+  it("the largest turn core signs (handoff_worst_case, 53,526 bytes) passes the frame's shape and is posted to the pod whole (R1 on core #4784)", async () => {
+    const real = core.handoff_worst_case;
+    const zero = crypto.getRandomValues.bind(crypto);
+    const spy = vi.spyOn(crypto, "getRandomValues").mockImplementation((a) => (a.length === 16 ? a.fill(0) : zero(a)));      // nonce = 16 zero bytes = "A" x 22, the intent core signed
+    try {
+      await unlockIt();
+      routes["/panel/api/chat/intent"] = () => ({ ok: true });
+      routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: SECRET, ai_line: null });
+      type("hi");
+      await send();
+      expect(lastNonce()).toBe("A".repeat(22));
+      const m = { type: "turn", turn_id: "turn-00000099", payload: real.payload, signature: real.signature };
+      expect((await import("../../panel/chat_view.js")).parseIn(m)).toBe(m);
+      expect(ChatIn.safeParse(m).success).toBe(true);
+      dom.fromPage(m);
+      await tick(12);
+      const sent = calls.filter((c) => c.path === "/panel/api/chat/turn");
+      expect(sent).toHaveLength(1);
+      expect(sent[0].body).toEqual({ payload: real.payload, signature: real.signature, expect: "A".repeat(22) });
+      expect(words()).toContain(SECRET);
+    } finally {
+      spy.mockRestore();
+    }
   });
   it("ignores a turn nobody asked for, silently", async () => {
     await unlockIt();
