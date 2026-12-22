@@ -28,12 +28,14 @@ const rows = (sql, q, ...b) => [...sql(q, ...b)];
 // BasalMind's own replies in the same thread (between, chat_handoff.js) go into the history once each, as role "basalmind": never as the person's
 // words and never as this AI's. Only ones dated after the last Clear chat, only ones this pod has not seen (by id), and only ones the floor passes.
 // The person's own messages are never taken from BasalMind: this pod logged them itself when they pressed Send (logUser).
-export function takeBetween(ctx, sql, between, floor) {
+export function takeBetween(ctx, sql, between, floor, now) {
   if (!between || !between.length) return;
   const cleared = state(sql).cleared_at ?? 0;
   ctx.storage.transactionSync(() => {
     for (const t of between) {
-      const at = t.at;
+      const at = Math.min(t.at, now);      // signed by BasalMind, compared with this pod's clock: never after the reply this turn writes
+      // floor.check, as for the person's own message: a crisis exchange is never stored in the pod (the pod's own safety lines are not either);
+      // the person saw BasalMind's lines live. checkReply would be wrong here: BasalMind's help lines carry links (211.org) and would be dropped.
       if (at <= cleared || floor.check(t.text)) continue;
       if (!rows(sql, `INSERT INTO chat_between_seen (id) VALUES (?) ON CONFLICT DO NOTHING RETURNING id;`, t.id).length) continue;
       sql(`INSERT INTO chat_log (role, text, at) VALUES ('basalmind', ?, ?);`, t.text, at);
@@ -57,13 +59,19 @@ export function ensureChat(sql) {
   ensureTurns(sql);
   ensureRules(sql);
   sql(`CREATE TABLE IF NOT EXISTS chat_between_seen (id TEXT PRIMARY KEY) STRICT;`);
-  // A pod from before role "basalmind" has the older CHECK: rebuilt once, every row and seq kept.
-  const had = rows(sql, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'chat_log';`)[0];
+  // A pod from before role "basalmind" has the older CHECK: rebuilt once, every row and seq kept. No await runs in between, so the Durable
+  // Object commits it as one write; and it is safe to stop anywhere: a left-over chat_log_new is finished (no chat_log) or started again.
+  const table = (n) => rows(sql, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?;`, n)[0];
+  if (table("chat_log_new")) {
+    if (table("chat_log")) sql(`DROP TABLE chat_log_new;`);
+    else sql(`ALTER TABLE chat_log_new RENAME TO chat_log;`);
+  }
+  const had = table("chat_log");
   if (had && !had.sql.includes("'basalmind'")) {
-    sql(`ALTER TABLE chat_log RENAME TO chat_log_old;`);
-    sql(LOG_SQL);
-    sql(`INSERT INTO chat_log (seq, role, text, at) SELECT seq, role, text, at FROM chat_log_old;`);
-    sql(`DROP TABLE chat_log_old;`);
+    sql(LOG_SQL.replace("chat_log (", "chat_log_new ("));
+    sql(`INSERT INTO chat_log_new (seq, role, text, at) SELECT seq, role, text, at FROM chat_log;`);
+    sql(`DROP TABLE chat_log;`);      // DROP fires no delete trigger: chat_log_sources stay
+    sql(`ALTER TABLE chat_log_new RENAME TO chat_log;`);
   }
   sql(LOG_SQL);
   sql(`CREATE TABLE IF NOT EXISTS chat_log_sources (seq INTEGER NOT NULL, facet TEXT NOT NULL, entry_id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (seq, facet, entry_id)) STRICT;`);
@@ -190,7 +198,7 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   } catch (e) {
     return end({ status: "unavailable" }, {}, "marks");
   }
-  takeBetween(ctx, sql, turn.between, floor);
+  takeBetween(ctx, sql, turn.between, floor, started);
   const passages = await passagesFor(facet, turn.message);
   // The message itself was logged at Send (logUser): it goes in once, as this turn's message, not again as history.
   const earlier = historyWindow(rows(sql, `SELECT seq, role, text FROM chat_log WHERE seq IS NOT ? ORDER BY at, seq;`, typed.seq));

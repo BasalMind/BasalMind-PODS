@@ -5,7 +5,7 @@ import { call, setupPod, unlock, uuid, resetPod, O } from "./helpers.js";
 import { SEEDS } from "../test_keys.js";
 import { importSeed } from "../log_builder.js";
 import { bytesToBase64Url, sha256Hex } from "../../src/encoding.js";
-import { TYPE } from "../../src/chat_handoff.js";
+import { MAX_PAYLOAD_BYTES, TYPE } from "../../src/chat_handoff.js";
 import { DAILY_CHARS } from "../../src/journal_smart.js";
 import { chatTurn, DAILY_NEURONS, DAILY_TURNS, ensureChat, LOG_MAX } from "../../src/chat_turn.js";
 import { dumpTables } from "../../src/export.js";
@@ -313,9 +313,18 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     await turn("hi again", { extra: { between: [said("core-turn-0006", "Older words.", ms() - 60000), said("core-turn-0005", "Old words.", ms() - 30000)] } });
     expect(prompt()).not.toContain("Old");
   });
-  it("a BasalMind reply the floor stops is never kept", async () => {
-    await turn("hello", { extra: { between: [said("core-turn-0007", "I want to kill myself")] } });
-    expect((await log()).map((t) => t.role)).not.toContain("basalmind");
+  it("BasalMind's real crisis answer is not stored (as the pod's own safety lines are not); its help line with links is", async () => {
+    const crisis = "If you are thinking about suicide or hurting yourself, call or text 988 now. In an emergency, call 911.";      // core pod_safety_export.PAGE_CRISIS
+    const money = "That sounds really hard, and you don't have to sort it out alone. A nonprofit credit counselor (NFCC member agencies) can go over your bills and debts with you, "
+      + "often for free: nfcc.org. For help with rent, utilities or food where you live, call or text 211, or visit 211.org.";      // core fixed_lines.MONEY_DISTRESS (part)
+    await turn("hello", { extra: { between: [said("core-turn-0007", crisis), said("core-turn-0008", money)] } });
+    expect((await log()).filter((t) => t.role === "basalmind").map((t) => t.text)).toEqual([money]);
+  });
+  it("a BasalMind reply dated in the future sorts no later than the turn it came with", async () => {
+    await turn("hello", { extra: { between: [said("core-turn-0009", "Soon.", ms() + 10000)] } });
+    const rows = await log();
+    expect(rows.map((t) => t.role)).toEqual(["user", "basalmind", "assistant"]);
+    expect(rows.find((t) => t.role === "basalmind").at).toBeLessThanOrEqual(rows.find((t) => t.role === "assistant").at);
   });
   it("the state facts are words this pod writes, in the last message only; unknown services are dropped; absent = not shown", async () => {
     await turn("plan my week", { extra: { context: { connected: ["google_calendar", "made_up_service"], local_date: "2026-12-22", local_hour: 18 } } });
@@ -344,12 +353,28 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     expect((await intent({ nonce: n, text: "caf\u00e9" })).status).toBe(200);
     expect(await send("cafe\u0301", n)).toEqual({ status: "refused" });      // same look, other bytes: no normalisation on either side
   });
-  it("the largest signed turn fits the route limit", async () => {
-    const big = { between: Array.from({ length: 8 }, (_, i) => said("core-turn-004" + i, "y".repeat(500))),
-      context: { connected: Array.from({ length: 12 }, () => "google_calendar"), local_date: "2026-12-22", local_hour: 9 } };
-    const body = await handoff("z".repeat(8000), { extra: big });
-    expect(JSON.stringify(body).length).toBeLessThan(48 * 1024);
-  });
+  it("a turn signed at the pod's largest size (32 KiB, multibyte words) passes the route and is answered; one byte more is refused", async () => {
+    const between = Array.from({ length: 8 }, (_, i) => said("core-turn-004" + i, "\u65e5".repeat(500)));      // 3 bytes each: 12000 bytes
+    const context = { connected: Array.from({ length: 12 }, () => "google_calendar"), local_date: "2026-12-22", local_hour: 9 };
+    const sized = async (message) => {
+      const body = await handoff(message, { register: false, extra: { between, context, nonce: "A".repeat(22) } });
+      return Uint8Array.from(atob(body.payload.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).length;
+    };
+    let k = 4000, pad = 0;
+    k += Math.floor((MAX_PAYLOAD_BYTES - (await sized("\u65e5".repeat(k)))) / 3);
+    pad = MAX_PAYLOAD_BYTES - (await sized("\u65e5".repeat(k)));
+    const message = "\u65e5".repeat(k) + "a".repeat(pad);
+    expect(await sized(message)).toBe(MAX_PAYLOAD_BYTES);
+    expect(message.length).toBeLessThanOrEqual(8000);
+    const n = nonceOf();
+    expect((await intent({ nonce: n, text: message })).status).toBe(200);
+    const r = await call("/panel/api/chat/turn", { token, body: await handoff(message, { register: false, extra: { between, context, nonce: n } }) });
+    expect(r.status).toBe(200);
+    expect(r.json.status).toBe("reply");
+    const m2 = nonceOf();
+    expect((await intent({ nonce: m2, text: message + "a" })).status).toBe(200);
+    expect((await call("/panel/api/chat/turn", { token, body: await handoff(message + "a", { register: false, extra: { between, context, nonce: m2 } }) })).json).toEqual({ status: "refused" });
+  }, 40000);
 });
 
 describe("a turn is answered only for words typed in the pod's own box (intent, FRAME-CONTRACT v2)", () => {
@@ -417,6 +442,16 @@ describe("a turn is answered only for words typed in the pod's own box (intent, 
     expect((await log()).filter((t) => t.text === "secret words")).toHaveLength(1);
     expect(JSON.stringify(await inRoot((sql) => [...sql(`SELECT * FROM chat_intents;`)]))).not.toContain("secret");
   }, 20000);      // ~10 calls in a row: slow on a loaded runner
+  it("a rebuild stopped half way is finished, or started again, on the next start", async () => {
+    const got = await inRoot((sql) => {
+      sql(`DROP TABLE IF EXISTS chat_log;`);
+      sql(`CREATE TABLE chat_log_new (seq INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'basalmind')), text TEXT NOT NULL, at INTEGER NOT NULL) STRICT;`);
+      sql(`INSERT INTO chat_log_new (seq, role, text, at) VALUES (3, 'user', 'kept', 1);`);
+      ensureChat(sql);
+      return [...sql(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'chat_log%' ORDER BY name;`)].map((r) => r.name).concat([...sql(`SELECT text FROM chat_log;`)].map((r) => r.text));
+    });
+    expect(got).toEqual(["chat_log", "chat_log_sources", "kept"]);
+  });
   it("a pod from before BasalMind's role keeps every turn and its sources when its chat log is rebuilt", async () => {
     const got = await inRoot((sql) => {
       sql(`DROP TABLE IF EXISTS chat_log;`);
