@@ -310,6 +310,15 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
       ["user", "find me a soup recipe"], ["basalmind", "Here is a lentil soup."], ["user", "thanks, and how did I sleep?"], ["assistant", "That sounds hard. What helped?"]]);
     expect(sent[0][1].messages.filter((x) => x.role === "user")).toHaveLength(1);      // two person messages in a row are joined: roles alternate
   });
+  it("expect: a turn signed for another message than the one the frame waits on is refused, and consumes nothing (R1 3, R2 F1)", async () => {
+    const a = nonceOf(), b = nonceOf();
+    expect((await intent({ nonce: a, text: "question A" })).status).toBe(200);
+    const body = await handoff("question A", { register: false, extra: { intent: a } });
+    expect((await call("/panel/api/chat/turn", { token, body: { ...body, expect: b } })).json).toEqual({ status: "refused" });
+    expect((await call("/panel/api/chat/turn", { token, body: { ...body, expect: 7 } })).json).toEqual({ status: "refused" });
+    const ok = (await call("/panel/api/chat/turn", { token, body: { ...body, expect: a } })).json;      // the intent and the turn were not spent by the refusals
+    expect(ok.status).toBe("reply");
+  });
   it("after Clear chat, nothing dated before it comes back, and no intent from before it is answered", async () => {
     await turn("hello", { extra: { between: [said("core-turn-0005", "Old words.")] } });
     const n = nonceOf();

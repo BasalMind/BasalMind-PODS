@@ -1,5 +1,5 @@
 // The own-AI chat FRAME (the BasalMind iframe at /chat, FRAME-CONTRACT.md v2): the whole conversation and the box the person types in, at a fixed size set by BasalMind's page.
-// Unlock with the pod's passkey, run every turn, and keep the checked message channel to BasalMind's page. When locked it draws one line, "Unlock your AI", instead of the box: there is
+// Unlock with the pod's passkey, run every turn, and keep the checked message channel to BasalMind's page. When locked it draws one line, "Unlock your Cloudflare AI", instead of the box: there is
 // nothing to type, so no turn can wait. Same rules as panel.js: the token lives in a module variable only (never browser storage), every stored value is rendered with textContent,
 // postMessage goes to APP_ORIGIN only. The frame sends the page only what the person's own tap causes (chat_view.js).
 import { APP_ORIGIN } from "/assets/config.js";
@@ -33,7 +33,8 @@ async function api(path, { method = "POST", body, auth = false, timeout = TIMEOU
   const timer = setTimeout(() => ctl.abort(), timeout);
   const headers = {};
   if (method !== "GET") headers["content-type"] = "application/json";
-  if (auth && token) headers.authorization = "Bearer " + token;
+  const bearer = typeof auth === "string" ? auth : token;      // a lock tells the pod with the token it held before the frame dropped it
+  if (auth && bearer) headers.authorization = "Bearer " + bearer;
   try {
     const res = await fetch(path, { method, headers, credentials: "omit", body: method === "GET" ? undefined : JSON.stringify(body || {}), signal: ctl.signal });
     if (res.ok) return await res.json();
@@ -130,7 +131,8 @@ function render() {
   }
   const t = threadHost.firstChild;
   const rp = threadHost.querySelector ? threadHost.querySelector(".report") : null;
-  if (rp && chat.takeCentre()) rp.scrollIntoView({ block: "center" });      // opened centred, not pinned to the end
+  // opened centred by arithmetic on the thread's own scrollTop. scrollIntoView would scroll BasalMind's page too, across the origin boundary.
+  if (rp && t && chat.takeCentre()) t.scrollTop = Math.max(0, (rp.offsetTop || 0) - Math.round(((t.clientHeight || 0) - (rp.offsetHeight || 0)) / 2));
   else if (t && atEnd && !rp) t.scrollTop = t.scrollHeight;
 }
 // The lock line: what the person needs to do, and why it is locked when that was not their own tap.
@@ -231,8 +233,9 @@ function dropToken(why) {
 }
 async function lock() {
   msg = "";
-  if (token) await api("/panel/api/lock", { auth: true }).catch(() => {});
-  dropToken("you");
+  const held = token;
+  dropToken("you");      // the frame locks FIRST; the pod is told after, with the token captured before it was dropped
+  if (held) api("/panel/api/lock", { auth: held }).catch(() => {});
 }
 
 window.addEventListener("message", (event) => {

@@ -9,7 +9,7 @@ export class FakeEl {
   getAttribute(k) { return this.attrs[k] ?? null; }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   fire(type, init = {}) { const ev = { type, target: this, preventDefault() {}, ...init }; for (let n = this; n; n = n.parent) for (const f of n.listeners[type] || []) f(ev); }
-  scrollIntoView() { this.centred += 1; }
+  scrollIntoView() { throw new Error("scrollIntoView scrolls the parent page across the origin boundary"); }
   click() { if (!this.disabled) this.fire("click"); }
   walk(fn) { fn(this); for (const c of this.children) c.walk(fn); }
   find(pred) { let r = null; this.walk((n) => { if (!r && pred(n)) r = n; }); return r; }

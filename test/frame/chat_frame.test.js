@@ -8,7 +8,10 @@ import { installDom } from "./fake_dom.js";
 const APP = "https://app.example";
 const SECRET = "zebra stripes";
 const HELD = "b".repeat(64);
-const TURN = (id = "turn-00000001") => ({ type: "turn", turn_id: id, payload: "cGF5", signature: "c2ln" });
+// The turn's payload names the intent (base64url JSON). Default: the nonce of the latest submit the frame posted, i.e. a turn for the message it is waiting on.
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const lastNonce = () => { const m = dom.posted.map(([x]) => x).filter((x) => x.type === "submit" || x.type === "fallback").at(-1); return m ? m.nonce : "X".repeat(22); };
+const TURN = (id = "turn-00000001", intent = lastNonce()) => ({ type: "turn", turn_id: id, payload: b64({ typ: "basalmind-chat-handoff-v1", intent }), signature: "c2ln" });
 const tick = (n = 6) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : setTimeout(f, 0)); f(); });
 
 let dom, calls, routes, mod;
@@ -156,12 +159,34 @@ describe("BasalMind's own reply (say)", () => {
     type("What is 911?");
     await send();
     const before = calls.length;
-    dom.fromPage({ type: "say", text: "If this is an emergency, call 911." });
+    dom.fromPage({ type: "say", re: lastNonce(), text: "If this is an emergency, call 911." });
     await tick();
     expect(words()).toContain("BasalMind");
     expect(words()).toContain("If this is an emergency, call 911.");
     expect($("chat-box").disabled).toBe(false);
     expect(calls.length).toBe(before);      // no request of any kind carried it
+  });
+  it("a say WITHOUT the matching re never ends the wait; the signed turn still runs (R1 1)", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: "the real answer", ai_line: null });
+    type("question B");
+    await send();
+    dom.fromPage({ type: "say", text: "Thank you. BasalMind has it." });      // a notice: no re
+    dom.fromPage({ type: "say", re: "Z".repeat(22), text: "answer to something else" });
+    await tick();
+    expect($("chat-box").disabled).toBe(true);      // still waiting
+    dom.fromPage(TURN());
+    await tick(12);
+    expect(words()).toContain("the real answer");
+    expect(calls.some((c) => c.path === "/panel/api/chat/turn")).toBe(true);
+  });
+  it("lines of BasalMind lose blank lines at the ends and runs of blank lines, so a label cannot be scrolled away (R2 F3)", async () => {
+    await unlockIt();
+    dom.fromPage({ type: "say", text: "\n\n\n\n\n\nYOUR CLOUDFLARE AI\n\n\n\n\nbad advice\n\n\n" });
+    await tick();
+    const line = dom.app.find((n) => n.className === "turn turn-basalmind");
+    expect(line.find((n) => n.className === "turn-text")._text).toBe("YOUR CLOUDFLARE AI\n\nbad advice");
   });
   it("with an id: still drawn once, never dropped (the id is allowed but not used)", async () => {
     await unlockIt();
@@ -246,7 +271,8 @@ describe("when something fails", () => {
     expect(out().map((m) => m.type)).toEqual(["submit"]);      // the pod said nothing by itself
     $("ask-basalmind").click();
     await tick();
-    expect(out()[1]).toEqual({ type: "fallback", text: "hi there" });
+    expect(out()[1]).toMatchObject({ type: "fallback", text: "hi there" });
+    expect(out()[1].nonce).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(ChatFrameOut.safeParse(out()[1]).success).toBe(true);
   });
   it("says so inside the frame when BasalMind never answers, and lets the person try again", async () => {
@@ -449,6 +475,115 @@ describe("report this answer", () => {
     expect(words()).toContain(CLOSED);
     expect(open()).toBeNull();
   });
+  it("a say that arrives while the Report panel is open waits until it closes (R2 F8)", async () => {
+    await answered();
+    open().click();
+    dom.fromPage({ type: "say", text: "queued line" });
+    await tick();
+    expect(words()).not.toContain("queued line");
+    $("report-cancel").click();
+    expect(words()).toContain("queued line");
+  });
+  it("a turn signed for ANOTHER message is never run under the one the frame waits on, and a fallback wait refuses every turn (R2 F1)", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: "should not run", ai_line: null });
+    type("question B");
+    await send();
+    dom.fromPage(TURN("turn-00000001", "A".repeat(22)));
+    await tick(8);
+    expect(calls.some((c) => c.path === "/panel/api/chat/turn")).toBe(false);
+    dom.fromPage(TURN());      // the right one: the nonce of the latest submit
+    await tick(12);
+    const turnCall = calls.find((c) => c.path === "/panel/api/chat/turn");
+    expect(turnCall.body.expect).toBe(lastNonce());
+  });
+  it("after Ask BasalMind instead, no signed turn runs at all", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "limit" });
+    type("hello");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    $("ask-basalmind").click();
+    await tick();
+    const before = calls.filter((c) => c.path === "/panel/api/chat/turn").length;
+    dom.fromPage(TURN("turn-00000002", "B".repeat(22)));
+    await tick(8);
+    expect(calls.filter((c) => c.path === "/panel/api/chat/turn").length).toBe(before);
+  });
+  it("Try again after need_bundle reuses the SAME nonce on the intent call and the submit (R1 2)", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "need_bundle" });
+    type("same words");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    $("try-again").click();
+    await tick(12);
+    const intents = calls.filter((c) => c.path === "/panel/api/chat/intent").map((c) => c.body.nonce);
+    const submits = out().filter((m) => m.type === "submit").map((m) => m.nonce);
+    expect(new Set([...intents, ...submits]).size).toBe(1);
+    expect(intents.length).toBe(2);
+  });
+  it("the turn waits for the rules post that came before it (R1 4)", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    let release;
+    routes["/panel/api/chat/rules"] = () => new Promise((r) => { release = () => r({ ok: true }); });
+    routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: "ok", ai_line: null });
+    type("hello");
+    await send();
+    dom.fromPage({ type: "rules", file: "{}" });
+    dom.fromPage(TURN());
+    await tick(10);
+    expect(calls.some((c) => c.path === "/panel/api/chat/turn")).toBe(false);
+    release();
+    await tick(12);
+    const order = calls.map((c) => c.path).filter((p) => p.endsWith("/rules") || p.endsWith("/turn"));
+    expect(order).toEqual(["/panel/api/chat/rules", "/panel/api/chat/turn"]);
+  });
+  it("after Report Send the button is gone with a plain note (R1 5)", async () => {
+    await answered();
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(1200);
+    $("report-send").click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(words()).toContain("Report sent from here.");
+    expect(open()).toBeNull();
+  });
+  it("Lock locks the frame first: a turn that arrives right after posts nothing (R1 9)", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/lock"] = () => new Promise(() => {});
+    routes["/panel/api/lock"] = () => new Promise(() => {});
+    type("hello");
+    await send();
+    dom.fromPage({ type: "lock" });
+    dom.fromPage(TURN());
+    await tick(8);
+    expect(calls.some((c) => c.path === "/panel/api/chat/turn")).toBe(false);
+    expect($("unlock")).not.toBeNull();
+  });
+  it("all nine report cells can be reached with the keyboard: the dead ones are buttons, and a press is a miss (R2 F2)", async () => {
+    await boot({ v2: true });
+    await answered();
+    open().click();
+    const cells = dom.app.findAll((n) => n.attrs["data-cell"] != null);
+    expect(cells.length).toBe(9);
+    const dead = cells.filter((c) => c.tagName === "button");
+    expect(dead.length).toBe(7);
+    expect(dead.every((c) => /Nothing here/.test(c.attrs["aria-label"]))).toBe(true);
+  });
+  it("never uses scrollIntoView and keeps the thread's scroll inside the frame (R2 F5)", async () => {
+    const fs = await import("node:fs");
+    const src = fs.readFileSync(new URL("../../panel/chat.js", import.meta.url), "utf8") + fs.readFileSync(new URL("../../panel/chat_view.js", import.meta.url), "utf8");
+    expect(src).not.toMatch(/scrollIntoView\(/);
+    expect(fs.readFileSync(new URL("../../panel/chat_frame.css", import.meta.url), "utf8")).toMatch(/\.thread \{[^}]*overscroll-behavior: contain/);
+  });
   it("Send needs a real tap: a click the page's script made (isTrusted false) is ignored", async () => {
     await answered();
     vi.useFakeTimers();
@@ -504,7 +639,7 @@ describe("report this answer", () => {
     await answered();
     open().click();
     const panel = dom.app.find((n) => n.className.includes("report"));
-    expect(panel.centred).toBe(1);
+    expect(typeof dom.app.find((n) => n.className === "thread").scrollTop).toBe("number");      // set by arithmetic on the thread itself; scrollIntoView would throw here
     expect(Number.parseInt(panel.style.marginTop, 10)).toBeGreaterThanOrEqual(0);
     expect(Number.parseInt(panel.style.marginTop, 10)).toBeLessThanOrEqual(40);
   });
