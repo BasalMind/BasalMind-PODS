@@ -110,13 +110,13 @@ export function jsonResponse(body, status = 200) {
   });
 }
 const CSP_BASE = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'";
-export function pageResponse(html, frameAncestors) {
+export function pageResponse(html, frameAncestors, permissions = "publickey-credentials-get=(self), publickey-credentials-create=(self)") {
   const headers = {
     ...BASE_HEADERS,
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "content-security-policy": `${CSP_BASE}; frame-ancestors ${frameAncestors}`,
-    "permissions-policy": "publickey-credentials-get=(self), publickey-credentials-create=(self)",
+    "permissions-policy": permissions,
   };
   if (frameAncestors === "'none'") headers["x-frame-options"] = "DENY";
   return new Response(html, { status: 200, headers });
@@ -125,7 +125,8 @@ export function pageResponse(html, frameAncestors) {
 const PANEL_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/panel.js"></script></body></html>`;
 const SETUP_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/setup.js"></script></body></html>`;
 
-const CHAT_HTML = PANEL_HTML.replace("/assets/panel.js", "/assets/chat.js");
+// The own-AI chat frame (FRAME-CONTRACT.md v2): the whole conversation in one fixed-size frame. Its own small stylesheet (a fixed copy of BasalMind's chat look), not panel.css.
+const CHAT_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your Cloudflare AI chat</title><link rel="stylesheet" href="/assets/chat_frame.css"></head><body class="chat-page"><main id="app"></main><script type="module" src="/assets/chat.js"></script></body></html>`;
 const PROVE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Your private space</title><link rel="stylesheet" href="/assets/panel.css"></head><body><main id="app"></main><script type="module" src="/assets/prove.js"></script></body></html>`;
 
 // BL#21754: a plain landing page at "/" -- the product name, what this address is, and a link back to BasalMind. Built only from the
@@ -143,7 +144,7 @@ function serveStatic(route, match, url, env) {
     // /panel is framed by the app origin only; /open is the same code top-level.
     return pageResponse(PANEL_HTML, match[1] === "panel" ? appOrigin(env) : "'none'");
   }
-  if (route.page === "chat") return pageResponse(CHAT_HTML, appOrigin(env));      // framed by the app origin only, like /panel
+  if (route.page === "chat") return pageResponse(CHAT_HTML, appOrigin(env), "publickey-credentials-get=(self)");      // framed by the app origin only, like /panel
   if (route.page === "setup") return pageResponse(SETUP_HTML, "'none'");
   if (route.page === "prove") return pageResponse(PROVE_HTML, "'none'");
   if (url.pathname === "/assets/config.js") {

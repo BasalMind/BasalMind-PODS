@@ -190,6 +190,8 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   const turn = await verifyHandoff(body, { publicKeys, origin, now: seconds, held: heldBundle(sql) });
   if (!turn) return { status: "refused" };
   if (turn.needBundle) return { status: "need_bundle" };
+  // The frame says which message it is waiting for (the nonce it registered). A turn signed for another message is refused here, before anything is consumed.
+  if (body?.expect !== undefined && (typeof body.expect !== "string" || body.expect !== turn.nonce)) return { status: "refused" };
   if (!takeTurn(sql, turn, seconds)) return { status: "refused" };
   const typed = takeIntent(sql, turn, started);
   if (typed === null) return { status: "refused" };      // not typed in this pod's own box, or already answered

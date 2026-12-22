@@ -36,7 +36,7 @@ export default defineConfig({
     projects: [
       {
         plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: { ...common, OWNER_DID } } })],
-        test: { name: "pod", include: ["test/**/*.test.js"], exclude: ["test/no-owner/**", "test/schema/**", "test/panel/**", "test/release/**"] },
+        test: { name: "pod", include: ["test/**/*.test.js"], exclude: ["test/no-owner/**", "test/frame/**", "test/schema/**", "test/panel/**", "test/release/**"] },
       },
       {
         // A second binding set with NO OWNER_DID: proves the fail-closed path.
@@ -50,6 +50,15 @@ export default defineConfig({
       {
         plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: panelBindings("recovery", PANEL_POD.recovery) } })],
         test: { name: "panel-recovery", include: ["test/panel/recovery*.test.js"] },
+      },
+      {
+        // The own-AI chat frame (panel/chat.js) run for real against a stand-in DOM and a scripted fetch. Plain Node.
+        resolve: { alias: [
+          { find: /^\/assets\/config\.js$/, replacement: new URL("./test/frame/config_stub.js", import.meta.url).pathname },
+          { find: /^\/assets\/b64u\.js$/, replacement: new URL("./panel/b64u.js", import.meta.url).pathname },
+          { find: /^\/assets\/chat_view\.js$/, replacement: new URL("./panel/chat_view.js", import.meta.url).pathname },
+        ] },
+        test: { name: "frame", include: ["test/frame/**/*.test.js"], environment: "node" },
       },
       {
         // Pure-JS schema package: plain Node (needs fs/child_process), no Worker runtime.

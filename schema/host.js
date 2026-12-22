@@ -8,7 +8,7 @@
 //   - builds the iframe with allow="publickey-credentials-get" only and the
 //     agreed sandbox (no allow-popups, no top navigation).
 // The pod origin must already be validated server-side (https, *.workers.dev).
-import { PanelIn, PanelOut } from "./postmessage.js";
+import { ChatFrameOut, ChatIn, PanelIn, PanelOut } from "./postmessage.js";
 
 export const IFRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms";
 export const IFRAME_ALLOW = "publickey-credentials-get";
@@ -72,4 +72,27 @@ export function panelIframeAttributes(podOrigin, facet) {
 export function podTopLevelUrl(podOrigin, kind) {
   if (!["add", "setup"].includes(kind)) throw new Error("unknown kind");
   return `${podOrigin}/setup${kind === "add" ? "/add" : ""}`;
+}
+
+// ---- Seamless own-AI chat (FRAME-CONTRACT.md v2). ONE frame at the pod origin. The page posts only ChatIn shapes to it, with targetOrigin = the pod origin, and accepts only ChatFrameOut
+// from it (origin AND source checked). The page sets the frame's size from its own layout and never reads one back: no message tells it a height.
+export const CHAT_FRAME_SANDBOX = "allow-scripts allow-same-origin";      // no allow-forms, no allow-top-navigation, no allow-popups
+export function chatFrameAttributes(podOrigin) {
+  return { src: `${podOrigin}/chat`, sandbox: CHAT_FRAME_SANDBOX, allow: IFRAME_ALLOW, referrerpolicy: "no-referrer", title: "Your Cloudflare AI chat" };
+}
+// Where the person widens what their AI reads: the pod's own journal space at the top level, never inside a frame (a frame tap can be overlaid by the page around it).
+export function readModeTopLevelUrl(podOrigin) {
+  if (!isPodOrigin(podOrigin)) throw new Error("not a pod origin");
+  return `${podOrigin}/open/journal`;
+}
+export function acceptChatMessage(event, { podOrigin, frameWindow }) {
+  if (!event || event.origin !== podOrigin || event.source !== frameWindow) return null;
+  const r = ChatFrameOut.safeParse(event.data);
+  return r.success ? r.data : null;
+}
+export function postToChat(frameWindow, podOrigin, msg) {
+  const r = ChatIn.safeParse(msg);
+  if (!r.success || !frameWindow) return false;
+  frameWindow.postMessage(r.data, podOrigin);
+  return true;
 }
