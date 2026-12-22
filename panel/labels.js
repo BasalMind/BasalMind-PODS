@@ -2,7 +2,8 @@
 export const LABELS = {
   plans: {
     title: "Plan",
-    lists: Object.fromEntries([["alcohol", "Alcohol"], ["doomscrolling", "Doomscrolling"], ["tobacco", "Tobacco"], ["vaping", "Vaping"]].map(([thing, title]) => [thing, { title, fields: { text: "Your plan", ai_may_read: "My own AI may read it" } }])),
+    // "Your Cloudflare AI may read it": DRAFT words (Jonah, at the freeze)
+    lists: Object.fromEntries([["alcohol", "Alcohol"], ["doomscrolling", "Doomscrolling"], ["tobacco", "Tobacco"], ["vaping", "Vaping"]].map(([thing, title]) => [thing, { title, fields: { text: "Your plan", ai_may_read: "Your Cloudflare AI may read it" } }])),
   },
   journal: {
     title: "Journal",
