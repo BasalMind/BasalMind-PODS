@@ -25,7 +25,7 @@ export function parseIn(d) {
   return keys && Object.keys(d).length === keys.length && keys.every((k) => Object.hasOwn(d, k)) ? d : null;
 }
 
-// d: { el, btn, send, api, render, isLost, unlocked, sha256, nonce, abort, setTimer, clearTimer }. api(path, opts) rejects on any failure; isLost(e) = the session is gone.
+// d: { el, btn, send, api, render, isLost, unlocked, nonce, abort, setTimer, clearTimer }. api(path, opts) rejects on any failure; isLost(e) = the session is gone.
 export function makeChat(d) {
   const { el, btn } = d;
   const setTimer = d.setTimer || ((f, ms) => setTimeout(f, ms)), clearTimer = d.clearTimer || ((t) => clearTimeout(t));
@@ -82,19 +82,17 @@ export function makeChat(d) {
     error = "";
     fail = null;
     d.render();
-    // The same words tried again reuse the same one-time number, so a retry never uses up a second place; "already registered" (409) is as good as registered.
+    // The same words tried again reuse the same one-time number (the pod answers that with a plain success); the same number with other words is refused (409).
     if (!intent || intent.text !== text) intent = { text, nonce: d.nonce() };
     const nonce = intent.nonce;
     try {
-      await post("/panel/api/chat/intent", { nonce, text_sha256: await d.sha256(text) });
+      await post("/panel/api/chat/intent", { nonce, text });      // the pod hashes it itself and logs it as the person's own words
     } catch (e) {
       if (g !== gen) return false;
-      if (!(e && e.status === 409)) {
-        busy = false;
-        error = e && e.status === 429 ? "Too many messages are waiting. Wait a minute, then try again." : "That was not sent. Try again.";
-        d.render();
-        return false;
-      }
+      busy = false;
+      error = "That was not sent. Try again.";
+      d.render();
+      return false;
     }
     if (g !== gen) return false;
     intent = null;

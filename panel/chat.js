@@ -58,13 +58,12 @@ function el(tag, props, ...kids) {
   return n;
 }
 const btn = (text, onclick, cls, extra) => el("button", { type: "button", text, onclick, class: cls || "", ...(extra || {}) });
-const sha256 = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const nonce = () => toB64u(crypto.getRandomValues(new Uint8Array(16)));      // 22 characters
 
 const app = document.getElementById("app");
 let inView = true;      // the frame is on screen (IntersectionObserver where there is one)
 const chat = makeChat({
-  el, btn, send, api, render: () => render(), sha256, nonce,
+  el, btn, send, api, render: () => render(), nonce,
   unlocked: () => token !== null,
   abort: () => { for (const c of [...inflight]) c.abort(); },
   visible: () => document.visibilityState !== "hidden" && inView,

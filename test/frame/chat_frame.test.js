@@ -83,7 +83,8 @@ describe("a message", () => {
     await send();
     const intent = calls.find((c) => c.path === "/panel/api/chat/intent");
     expect(intent.auth).toBe("Bearer tok");
-    expect(intent.body.text_sha256).toBe(createHash("sha256").update("What can I eat?").digest("hex"));
+    expect(Object.keys(intent.body).sort()).toEqual(["nonce", "text"]);
+    expect(intent.body.text).toBe("What can I eat?");
     expect(intent.body.nonce).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(out()).toEqual([{ type: "submit", nonce: intent.body.nonce, text: "What can I eat?", held: HELD }]);
     expect(dom.posted[0][1]).toBe(APP);
@@ -374,23 +375,23 @@ describe("report this answer", () => {
 
 describe("the round trip, tighter", () => {
   const submitOne = async (t = "one") => { type(t); await send(); };
-  it("reuses the same nonce for the same words, and a 409 counts as registered", async () => {
+  it("reuses the same nonce for the same words after a failed try", async () => {
     await unlockIt();
     let n = 0;
-    routes["/panel/api/chat/intent"] = () => (n++ === 0 ? new Error("net") : { status: 409, body: {} });
+    routes["/panel/api/chat/intent"] = () => (n++ === 0 ? new Error("net") : { ok: true });
     await submitOne("same words");
     expect(words()).toContain("That was not sent");
     await send();
     const intents = calls.filter((c) => c.path === "/panel/api/chat/intent");
     expect(intents.length).toBe(2);
     expect(intents[1].body.nonce).toBe(intents[0].body.nonce);
-    expect(out()[0].nonce).toBe(intents[0].body.nonce);      // the 409 went through as a success
+    expect(out()[0].nonce).toBe(intents[0].body.nonce);
   });
-  it("says plainly when too many messages are waiting (429), and keeps the words in the box", async () => {
+  it("keeps the words in the box and says it was not sent when the pod refuses the intent (409), and never posts", async () => {
     await unlockIt();
-    routes["/panel/api/chat/intent"] = () => ({ status: 429, body: {} });
+    routes["/panel/api/chat/intent"] = () => ({ status: 409, body: {} });
     await submitOne("hello");
-    expect(words()).toContain("Too many messages are waiting");
+    expect(words()).toContain("That was not sent");
     expect($("chat-box").value).toBe("hello");
     expect(out()).toEqual([]);
   });
