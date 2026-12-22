@@ -1005,7 +1005,7 @@ async function writeOp(opOrOps, receipt_id) {
   return null;
 }
 const plans = makePlans({
-  el, btn, send, framed: FRAMED, readMode, readModeLoad, openPodTab: () => send({ type: "open_pod_tab", facet: "plans" }), topUrl: "/open/plans", render: () => render(), footer: () => footerEl(), tabs: () => tabsEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  el, btn, send, framed: FRAMED, readMode, readModeLoad, readModeChange, openPodTab: () => send({ type: "open_pod_tab", facet: "plans" }), topUrl: "/open/plans", render: () => render(), footer: () => footerEl(), tabs: () => tabsEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: (thing) => (S.data && S.data.lists ? S.data.lists[thing] || [] : []),
   write: writeOp, remove: (thing, item) => doRemove(thing, item),
 });

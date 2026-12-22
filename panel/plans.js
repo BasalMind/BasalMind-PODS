@@ -1,7 +1,7 @@
 // The person's own plan for one thing (cutback-journal-1). One plan per thing, in their own pod. The same safety floor as the journal runs here, on
 // this device, when Save is tapped; it never blocks a save. Nothing typed here is sent to BasalMind. The person's OWN AI reads a plan only as the
 // read mode and the plan's two marks allow (src/ai_read_mode.js: Off-limits always wins).
-import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, NOTE_SECURE, MARK_LABEL, markSwitch, visibleFlags, markOps, READ_MODE_CHANGED, READ_MODE_LOADING, READ_MODE_UNKNOWN, READ_MODE_TEXT } from "./journal.js";
+import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, NOTE_SECURE, MARK_LABEL, markSwitch, visibleFlags, markOps, READ_MODE_CHANGED, READ_MODE_LOADING, READ_MODE_UNKNOWN, READ_MODE_TEXT, readModeRow } from "./journal.js";
 import { SAFETY_DATA } from "./journal_rules.js";
 
 export const PROMPT = "Your plan, in your own words.";
@@ -113,7 +113,7 @@ export function makePlans(d) {
       d.framed ? null : d.tabs(),
       el("div", { class: "journal-bar" }, saveBtn, item ? btn("Remove", () => removePlan(thing, item), "link", { id: "remove" }) : null, info, d.footer()),
       notes,
-      el("div", { class: "journal-scroll" }, d.receipt(), el("div", { class: "error", role: "alert", text: error }), flagBox(),
+      el("div", { class: "journal-scroll" }, d.receipt(), el("div", { class: "error", role: "alert", text: error }), readModeRow(d, false), flagBox(),
         el("p", { class: "journal-note", text: PROMPT }), thing === "alcohol" ? caution() : null,
         box, count, el("div", { class: "journal-markrow" }, ...marks)),
       foot(thing));
