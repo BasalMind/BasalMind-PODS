@@ -14,7 +14,7 @@ beforeEach(async () => {
   token = (await unlock((await setupPod()).auth)).json.token;
 });
 
-const write = async (facet, op) => { const r = await call(`/panel/api/facet/${facet}/ops`, { token, body: { receipt_id: uuid(), ops: [op] } }); expect(r.status).toBe(200); };
+const write = async (facet, op) => { const r = await call(`/panel/api/facet/${facet}/ops`, { token, body: { receipt_id: uuid(), mode: "marked_only", ops: [op] } }); expect(r.status).toBe(200); };
 const entry = (text, ai_may_read, day = "2026-12-18") => ({ thing: "alcohol", day, text, ai_may_read });
 async function add(text, mark = true, day) { const id = uuid(); await write("journal", { op: "add", list: "entries", id, value: entry(text, mark, day) }); return id; }
 
@@ -33,7 +33,7 @@ describe("chatRetrieve", () => {
   it("a mark switched off, or an entry removed, counts at the very next message", async () => {
     const a = await add("Slept badly"), b = await add("Slept well");
     expect((await find("journal", "my sleep")).length).toBe(2);
-    await write("journal", { op: "set", list: "entries", id: a, value: entry("Slept badly", false) });
+    await write("journal", { op: "mark", list: "entries", id: a, flag: "ai_may_read", on: false });      // a flag changes only by its own op
     expect((await find("journal", "my sleep")).map((p) => p.entry_id)).toEqual([b]);
     await write("journal", { op: "remove", list: "entries", id: b });
     expect(await find("journal", "my sleep")).toEqual([]);

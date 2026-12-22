@@ -31,6 +31,9 @@ import { facet as journal } from "../schema/facets/journal.js";
 import { facet as plans } from "../schema/facets/plans.js";
 import { chatMarks, chatRetrieve } from "./chat_retrieve.js";
 import { ensureSmart, dropVectors, smartState, setSmart, smartSearch, fillVectors } from "./journal_smart.js";
+import { ensureReadMode, readMode, setReadMode, MODES, FLAGS, pruneVectors } from "./ai_read_mode.js";
+
+export const READ_MODE_FACETS = ["journal", "plans"];
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
 export const MAX_OPS_PER_RECEIPT = 20;
@@ -40,6 +43,7 @@ export const PURGE_SLACK_MS = 1000;      // purge() keeps a copy exactly as old 
 const DEFS = { health, money, memoir, journal, plans };
 // Facets a person can empty in one step (with a fresh passkey tap, src/index.js).
 export const ERASABLE_FACETS = ["journal"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OP_SCHEMAS = Object.fromEntries(
   Object.keys(PANEL_FACETS).map((name) => [name, opSchema(DEFS[name])]),
 );
@@ -82,7 +86,7 @@ export class FacetStore extends DurableObject {
   // The only RPC entry (PodRoot.facetCall). Errors come back as data so their
   // status survives the RPC boundary.
   async call(method, facet, body) {
-    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch", "chatRetrieve", "chatMarks"].includes(method)) return { __error: "bad_method", status: 400 };
+    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch", "chatRetrieve", "chatMarks", "readMode", "setReadMode"].includes(method)) return { __error: "bad_method", status: 400 };
     try {
       return await this[method](facet, body);
     } catch (e) {
@@ -115,8 +119,8 @@ export class FacetStore extends DurableObject {
     this.sql(`CREATE TABLE IF NOT EXISTS facet_self (name TEXT PRIMARY KEY) STRICT;`);      // alarm() has no arguments: it reads its own facet here
     this.sql(`INSERT OR IGNORE INTO facet_self (name) VALUES (?);`, facet);
     if (facet === "journal") ensureSmart((q, ...b) => this.sql(q, ...b));      // the mark column (pods older than it) and the one view the AI reads
-    if (facet === "plans") {      // the same one read point for any model: only the plans the person marked
-      this.sql(`CREATE VIEW IF NOT EXISTS ai_readable_passages AS ${this.listNames(def).map((t) => `SELECT id AS entry_id, text, '${t}' AS thing FROM plans_${t} WHERE ai_may_read = 1`).join(" UNION ALL ")};`);
+    if (facet === "plans") {      // the same one read point for any model, by the person's read mode (src/ai_read_mode.js)
+      ensureReadMode((q, ...b) => this.sql(q, ...b), this.listNames(def).map((t) => ({ table: `plans_${t}`, cols: `'${t}' AS thing` })));
     }
     this.facetName = facet;
     return def;
@@ -190,6 +194,26 @@ export class FacetStore extends DurableObject {
     return smartSearch(this.smartSql(facet), this.env, body);
   }
 
+  // The read mode (src/ai_read_mode.js). Only PodRoot calls these, and only setReadMode after a fresh passkey assertion bound to `mode`.
+  readMode(facet) {
+    if (!READ_MODE_FACETS.includes(facet)) throw new FacetError(404, "unknown_facet");
+    this.ensure(facet);
+    return { mode: readMode((q, ...b) => this.sql(q, ...b)) };
+  }
+
+  setReadMode(facet, body) {
+    if (!READ_MODE_FACETS.includes(facet)) throw new FacetError(404, "unknown_facet");
+    if (!MODES.includes(body?.mode)) throw new FacetError(400, "bad_mode");
+    this.ensure(facet);
+    const sql = (q, ...b) => this.sql(q, ...b);
+    let out;
+    this.ctx.storage.transactionSync(() => {
+      out = setReadMode(sql, body.mode);
+      pruneVectors(sql);
+    });
+    return { mode: out };
+  }
+
   // What the person's own AI may be shown for one message (src/chat_retrieve.js). The only way chat reads an entry or a plan.
   chatRetrieve(facet, body) {
     this.ensure(facet);
@@ -257,7 +281,7 @@ export class FacetStore extends DurableObject {
   writeItem(facet, def, list, id, value, at) {
     const fields = def.lists[list].fields.map((f) => f.name);
     const cols = ["id", ...fields, "updated_at"];
-    const vals = [id, ...fields.map((f) => toColumn(f === "ai_may_read" ? value[f] ?? 0 : value[f])), at];      // an Undo copy from before the mark means no
+    const vals = [id, ...fields.map((f) => toColumn(f === "ai_may_read" || f === "ai_off_limits" ? value[f] ?? 0 : value[f])), at];      // an Undo copy from before the mark means no
     this.sql(
       `INSERT INTO ${this.table(facet, list)} (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})
        ON CONFLICT (id) DO UPDATE SET ${cols.slice(1).map((c) => `"${c}" = excluded."${c}"`).join(", ")};`,
@@ -280,7 +304,20 @@ export class FacetStore extends DurableObject {
     if (typeof receiptId !== "string" || !/^[0-9a-f-]{36}$/.test(receiptId)) throw new FacetError(400, "bad_receipt_id");
     if (!Array.isArray(body.ops) || body.ops.length === 0 || body.ops.length > MAX_OPS_PER_RECEIPT) throw new FacetError(400, "bad_ops");
     const ops = [];
+    const flagged = READ_MODE_FACETS.includes(facet);
+    // R1 N5: every write to a flagged facet names the mode its screen was drawn for (never "mixed": the panel resolves that first); another mode = 409.
+    // A receipt of removes only depends on no mode and needs none (removing never makes anything readable).
+    const needsMode = flagged && body.ops.some((o) => o?.op !== "remove");
+    if (needsMode && !MODES.includes(body.mode)) throw new FacetError(400, "mode_required");
+    if (needsMode && body.mode !== readMode((q, ...b) => this.sql(q, ...b))) throw new FacetError(409, "mode_changed");      // drawn for another mode: reload
     for (const raw of body.ops) {
+      if (raw?.op === "mark") {      // the only way a flag changes (R1 M1 / R2 #3): one flag, on or off, nothing else
+        if (!flagged || !FLAGS.includes(raw.flag) || typeof raw.on !== "boolean" || typeof raw.list !== "string" || !Object.hasOwn(def.lists, raw.list)
+          || typeof raw.id !== "string" || !UUID_RE.test(raw.id)
+          || Object.keys(raw).some((k) => !["op", "list", "id", "flag", "on"].includes(k))) throw new FacetError(400, "bad_op");
+        ops.push({ op: "mark", list: raw.list, id: raw.id, value: { [raw.flag]: raw.on } });
+        continue;
+      }
       const r = OP_SCHEMAS[facet].safeParse(raw);
       if (!r.success || r.data.op === "undo") throw new FacetError(400, "bad_op");
       ops.push(r.data);
@@ -296,6 +333,13 @@ export class FacetStore extends DurableObject {
     const now = Date.now();
     const at = new Date(now).toISOString();
     const opIds = ops.map(() => crypto.randomUUID());
+    // R2 (A): an item removed and added again in one receipt would change its flags without a mark op. Refused.
+    const removed = new Set();
+    for (const op of ops) {
+      const k = op.list + "\u0000" + op.id;
+      if (op.op === "remove") removed.add(k);
+      else if (op.op === "add" && removed.has(k)) throw new FacetError(400, "bad_op");
+    }
     this.ctx.storage.transactionSync(() => {
       this.purge(facet, now);
       ops.forEach((op, i) => {
@@ -304,10 +348,18 @@ export class FacetStore extends DurableObject {
         if (op.op !== "add" && !prior) throw new FacetError(404, "no_such_item");
         if (op.op === "add" && facet === "plans" && this.rows(`SELECT 1 FROM ${this.table(facet, op.list)};`).length) throw new FacetError(409, "item_exists");      // one plan per thing
         if (op.op === "remove") this.sql(`DELETE FROM ${this.table(facet, op.list)} WHERE id = ?;`, op.id);
-        else this.writeItem(facet, def, op.list, op.id, op.value, at);
+        else if (op.op === "mark") {
+          const [flag, on] = Object.entries(op.value)[0];
+          this.sql(`UPDATE ${this.table(facet, op.list)} SET "${flag}" = ?, updated_at = ? WHERE id = ?;`, on ? 1 : 0, at, op.id);
+        } else if (op.op === "set" && flagged) {
+          const keep = Object.fromEntries(FLAGS.map((f) => [f, prior[f] ?? 0]));      // a text save keeps the stored marks, whatever it sent
+          this.writeItem(facet, def, op.list, op.id, { ...op.value, ...keep }, at);
+        } else this.writeItem(facet, def, op.list, op.id, op.value, at);
+        // A mark is kept in the op history as a "set" of the whole row after it (the history's own op names predate marks; Undo reads the prior copy).
+        const logged = op.op === "mark" ? { op: "set", value: this.rowToValue(def, op.list, this.readItem(facet, op.list, op.id)) } : op;
         this.sql(
           `INSERT INTO ${facet}_ops (op_id, receipt_id, op, list, item_id, value_json, at, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);`,
-          opIds[i], receiptId, op.op, op.list, op.id, op.op === "remove" ? null : JSON.stringify(op.value), at,
+          opIds[i], receiptId, logged.op, op.list, op.id, op.op === "remove" ? null : JSON.stringify(logged.value), at,
         );
         this.sql(`INSERT INTO facet_op_prior (op_id, prior_json, at) VALUES (?, ?, ?);`,
           opIds[i], prior ? JSON.stringify(this.rowToValue(def, op.list, prior)) : null, now);
@@ -315,6 +367,7 @@ export class FacetStore extends DurableObject {
       this.sql(`INSERT INTO facet_receipts (receipt_id, kind, ops_hash, undoes, op_ids, leave_out_text, at) VALUES (?, 'write', ?, NULL, ?, ?, ?);`,
         receiptId, opsHash, JSON.stringify(opIds), null, now);
       this.dropSearchData(facet, ops.map((op) => op.id));
+      if (flagged) pruneVectors((q, ...b) => this.sql(q, ...b));
     });
     this.embedLater(facet);
     await this.arm(facet);
@@ -355,8 +408,9 @@ export class FacetStore extends DurableObject {
       WHERE o.receipt_id = ? ORDER BY o.rowid DESC;`, target);
     if (originals.length !== JSON.parse(rec.op_ids).length) throw new FacetError(410, "expired");
     for (const o of originals) {
-      const latest = this.rows(`SELECT op_id FROM ${facet}_ops WHERE list = ? AND item_id = ? ORDER BY rowid DESC LIMIT 1;`, o.list, o.item_id)[0];
-      if (!latest || latest.op_id !== o.op_id) throw new FacetError(409, "not_latest");
+      // R1 N1: a later op on the same item from THIS receipt (a text set + its mark) does not block; anything newer from another receipt does.
+      const latest = this.rows(`SELECT op_id, receipt_id FROM ${facet}_ops WHERE list = ? AND item_id = ? ORDER BY rowid DESC LIMIT 1;`, o.list, o.item_id)[0];
+      if (!latest || latest.receipt_id !== target) throw new FacetError(409, "not_latest");
     }
     const undoReceipt = crypto.randomUUID();
     const at = new Date(now).toISOString();

@@ -122,7 +122,8 @@ textarea { width: 100%; font: inherit; color: var(--text); background: var(--sur
 .journal-textfield textarea { flex: 1 0 96px; min-height: 96px; resize: none; }      /* the basis, not rows="8", sets the height: the tips stay on screen */
 .journal-textfield .journal-note { margin: 0; }
 .journal-mark { margin-left: 0.4rem; padding: 0 0.35rem; border: 1px solid var(--line); border-radius: var(--r-pill); font-size: 11px; font-weight: 700; vertical-align: middle; }
-.journal-markrow { display: flex; }
+.journal-markrow { display: flex; flex-direction: column; gap: 0.25rem; }
+.journal-readmode { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.25rem 0; }
 .journal-smart { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .journal-smart .journal-note { margin: 0; flex: 1 1 12rem; }
 .journal-labelrow { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }

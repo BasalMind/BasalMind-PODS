@@ -28,7 +28,7 @@ async function ready() {
   const s = await setupPod();
   const token = (await unlock(s.auth)).json.token;
   const post = (path, body) => call("/panel/api/facet/journal/" + path, { token, body });
-  const write = (op) => post("ops", { receipt_id: uuid(), ops: [{ list: "entries", ...op }] });
+  const write = (op) => post("ops", { receipt_id: uuid(), mode: "marked_only", ops: [{ list: "entries", ...op }] });
   const add = async (text, mark = true) => { const id = uuid(); const r = await write({ op: "add", id, value: { thing: "alcohol", day: "2026-12-20", text, ...(mark ? { ai_may_read: true } : {}) } }); expect(r.status).toBe(200); return { id, receipt: r.json.receipt_id }; };
   const search = async (q) => (await post("search", { q })).json;
   const turnOn = async () => expect((await post("smart", { on: true, version: "v1-2026-12-20" })).status).toBe(200);
@@ -93,7 +93,7 @@ describe("smarter journal search", () => {
     expect(await vectors()).toEqual([yes.id]);
     expect(no.id).not.toBe(yes.id);
     await setAI({ run: async () => { throw new Error("down"); } });
-    await p.write({ op: "set", id: yes.id, value: { thing: "alcohol", day: "2026-12-20", text: "I dozed all day", ai_may_read: false } });
+    await p.write({ op: "mark", id: yes.id, flag: "ai_may_read", on: false });      // a flag changes only by its own op
     expect(await vectors()).toEqual([]);
     const seen = await runInDurableObject(store(), async (inst, state) => [...state.storage.sql.exec("SELECT entry_id FROM ai_readable_passages;")].length);
     expect(seen).toBe(0);

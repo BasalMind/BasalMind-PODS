@@ -5,6 +5,7 @@
 import { makeSafety } from "../panel/journal_safety.js";
 import { SAFETY_DATA } from "../panel/journal_rules.js";
 import { sha256Hex } from "./encoding.js";
+import { ensureReadMode } from "./ai_read_mode.js";
 
 export const MODEL = "@cf/baai/bge-m3";
 export const DAILY_CHARS = 1_000_000;      // per UTC day, this pod only: at most about 1,100 of the 10,000 free daily neurons
@@ -29,8 +30,9 @@ export function ensureSmart(sql) {
   if (!rows(sql, `PRAGMA table_info(journal_entries);`).some((c) => c.name === "ai_may_read")) {
     sql(`ALTER TABLE journal_entries ADD COLUMN ai_may_read INTEGER NOT NULL DEFAULT 0 CHECK (ai_may_read IN (0, 1));`);
   }
-  // THE read point for any model (Smarter search now, own-AI chat later): only what the person marked. Nothing here reads an entry's words otherwise.
-  sql(`CREATE VIEW IF NOT EXISTS ai_readable_passages AS SELECT id AS entry_id, text, day, thing FROM journal_entries WHERE ai_may_read = 1;`);
+  // THE read point for any model (Smarter search, own-AI chat): what the person allowed, by their read mode (src/ai_read_mode.js). Nothing here
+  // reads an entry's words otherwise.
+  ensureReadMode(sql, [{ table: "journal_entries", cols: "day, thing" }]);
   sql(`CREATE TABLE IF NOT EXISTS journal_smart (id INTEGER PRIMARY KEY CHECK (id = 1), ack_version TEXT NOT NULL, on_at INTEGER NOT NULL) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS journal_vectors (item_id TEXT PRIMARY KEY, hash TEXT NOT NULL, vec BLOB NOT NULL) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS journal_smart_use (day TEXT PRIMARY KEY, chars INTEGER NOT NULL) STRICT;`);

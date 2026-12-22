@@ -43,7 +43,7 @@
       "home": "customer_pod",
       "json_schema_file": "journal.schema.json",
       "sqlite_file": "journal.sqlite.sql",
-      "sha256": "3ed7230280dbd51ab2e77d53cc4f0ce5be28feb7073b927d83559b3ffe866365"
+      "sha256": "2d128f20f88001d87a89888df7bc8a684bd7179ebeff974ee461ef45fca2671a"
     },
     {
       "name": "plans",
@@ -54,9 +54,9 @@
       "home": "customer_pod",
       "json_schema_file": "plans.schema.json",
       "sqlite_file": "plans.sqlite.sql",
-      "sha256": "311c91839cab222273804ffd8cfbb36d1e403a39f9d2d41bf8f26b0e761126b6"
+      "sha256": "6e5fafe87f77727364d361f1b0bd90ce2897d3921114a9fdc6a10c3a94990467"
     }
   ],
-  "spec_cid": "bafkreifodcpxe4esjzb3ifhnlv2pher3amteekoldgymx7b6evschzn42y",
+  "spec_cid": "bafkreicrvwclyotdjm34ndon44szn6twv4ppdxkxrues6mqjtgudgbqq5q",
   "signature": null
 }

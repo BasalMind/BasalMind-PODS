@@ -11,6 +11,7 @@ export const Entry = z.strictObject({
   prompt: z.optional(Txt(8)),
   text: Txt(5000),
   ai_may_read: z._default(z.boolean(), false),      // the person's own yes, per entry (Jonah 2026-12-20); a new entry is no
+  ai_off_limits: z._default(z.boolean(), false),      // seamless own-AI (Jonah 2026-12-22): read only in mode all_but_off_limits; the person's own "never", default no
 });
 
 export const facet = {

@@ -16,7 +16,7 @@ async function ready() {
   return { ...s, token: u.json.token };
 }
 const entry = (text, id = uuid()) => ({ op: "add", list: "entries", id, value: { thing: "alcohol", day: "2026-12-20", text } });
-const write = (token, op) => call("/panel/api/facet/journal/ops", { token, body: { receipt_id: uuid(), ops: [op] } });
+const write = (token, op) => call("/panel/api/facet/journal/ops", { token, body: { receipt_id: uuid(), mode: "marked_only", ops: [op] } });
 const tables = () => runInDurableObject(store(), async (inst, state) =>
   ["journal_entries", "journal_ops", "facet_op_prior", "facet_receipts"].map((t) => [...state.storage.sql.exec(`SELECT * FROM ${t};`)].length));
 
@@ -125,7 +125,7 @@ describe("journal: a lost alarm and the hash of the words", () => {
 
   it("a read, or a retry of the same save, sets the alarm again", async () => {
     const { token } = await ready();
-    const body = { receipt_id: uuid(), ops: [entry("words")] };
+    const body = { receipt_id: uuid(), mode: "marked_only", ops: [entry("words")] };
     expect((await call("/panel/api/facet/journal/ops", { token, body })).status).toBe(200);
     await drop();
     await call("/panel/api/facet/journal", { method: "GET", token });

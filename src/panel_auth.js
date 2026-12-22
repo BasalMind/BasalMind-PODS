@@ -26,7 +26,7 @@ export const LOG_CAP = 5000;
 export const LOG_DOMAIN_TAG = "basalmind-pod-log-v1";
 export const CHALLENGE_TAG = "basalmind-pod-challenge-v1";
 export const ROOT_BINDING_TAG = "basalmind-pod-root-binding-v1";
-export const PURPOSES = ["unlock", "register", "add_passkey", "register_add", "remove_passkey", "erase", "export", "holder"];
+export const PURPOSES = ["unlock", "register", "add_passkey", "register_add", "remove_passkey", "erase", "export", "holder", "ai_read_mode"];
 // Shown at unlock until acknowledged.
 export const SECURITY_KINDS = ["passkey_added", "passkey_removed", "recovery_used", "code_changed"];
 
@@ -200,7 +200,8 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
 
   function consume({ nonce, exp }) {
     sql(`DELETE FROM used_challenges WHERE expires_at <= ?;`, now());
-    sql(`INSERT INTO used_challenges (nonce, expires_at) VALUES (?, ?);`, nonce, exp);
+    // atomic: two requests carrying the same assertion can both pass checkChallenge; only the first INSERT wins (R2 #6)
+    if (!one(`INSERT INTO used_challenges (nonce, expires_at) VALUES (?, ?) ON CONFLICT (nonce) DO NOTHING RETURNING nonce;`, nonce, exp)) throw new PanelError(400, "challenge_used");
   }
 
   // ---- grants (setup B1 / recovery B3)
@@ -395,7 +396,7 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
           challenge: assertion.challenge,
           rpId: m.rp_id, // stored at setup, never request.url
           origins: [m.origin],
-          crossOrigin: mode === "top" ? false : "any",
+          crossOrigin: mode === "top-strict" ? "explicit-false" : mode === "top" ? false : "any",
           topOrigins: [appOrigin(env)],
           jwk: JSON.parse(cred.jwk),
           storedSignCount: cred.sign_count,
@@ -499,6 +500,18 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
     await verifyPasskeyAssertion(assertion, "erase", "frame", s.credentialId);
   }
 
+  // Seamless own-AI read mode (src/ai_read_mode.js): a fresh passkey tap even while unlocked, its challenge bound to this session's passkey AND
+  // the chosen mode, so an assertion made for one mode can never set the other.
+  const readModeBind = (s, mode) => `${s.credentialId}|${mode}`;
+  async function beginReadMode(s, mode) {
+    return begin("ai_read_mode", readModeBind(s, mode));
+  }
+  async function confirmReadMode(s, assertion, mode) {
+    // WIDENING (all_but_off_limits) only in a top-level pod tab: in the frame, BasalMind's page could lay something over the tap (R2 #5).
+    // Narrowing may happen anywhere. Any enabled passkey of this pod may sign, as for erase.
+    await verifyPasskeyAssertion(assertion, "ai_read_mode", mode === "all_but_off_limits" ? "top-strict" : "frame", readModeBind(s, mode));
+  }
+
   // Add a device (top-level /setup/add): fresh get() -> register challenge bound
   // to that credential -> create() within the challenge lifetime.
   async function addAssert(assertion) {
@@ -543,6 +556,6 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
   return {
     meta, appendLog, verifyLogChain, noteCodeVersion, issueChallenge, checkChallenge,
     setupBegin, setupFinish, begin, unlockFinish, session, lock, ackSummary, verifyPasskeyAssertion,
-    listPasskeys, removePasskey, confirmErase, addAssert, addFinish, status, grantFromEnv,
+    listPasskeys, removePasskey, confirmErase, beginReadMode, confirmReadMode, addAssert, addFinish, status, grantFromEnv,
   };
 }

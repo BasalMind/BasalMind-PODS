@@ -41,6 +41,10 @@
               "default": false,
               "type": "boolean"
             },
+            "ai_off_limits": {
+              "default": false,
+              "type": "boolean"
+            },
             "id": {
               "type": "string",
               "format": "uuid",
@@ -57,6 +61,7 @@
             "day",
             "text",
             "ai_may_read",
+            "ai_off_limits",
             "id",
             "updated_at"
           ],
@@ -120,13 +125,18 @@
               "ai_may_read": {
                 "default": false,
                 "type": "boolean"
+              },
+              "ai_off_limits": {
+                "default": false,
+                "type": "boolean"
               }
             },
             "required": [
               "thing",
               "day",
               "text",
-              "ai_may_read"
+              "ai_may_read",
+              "ai_off_limits"
             ],
             "additionalProperties": false
           }
@@ -187,13 +197,18 @@
               "ai_may_read": {
                 "default": false,
                 "type": "boolean"
+              },
+              "ai_off_limits": {
+                "default": false,
+                "type": "boolean"
               }
             },
             "required": [
               "thing",
               "day",
               "text",
-              "ai_may_read"
+              "ai_may_read",
+              "ai_off_limits"
             ],
             "additionalProperties": false
           }

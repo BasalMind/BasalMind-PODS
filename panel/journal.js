@@ -11,9 +11,37 @@ export const NOTE_SECURE = "You are in charge of keeping your Cloudflare account
 export const NOTE_SEARCH = "Search looks for your words, other forms of them and a few related words, on this device. It gives no advice.";      // DRAFT
 export const NOTE_SEARCH_SMART = "Search looks for your words on this device. With Smarter search on, the AI model in your own Cloudflare account also reads what you type and the entries you marked, to find matches by meaning. It gives no advice.";
 export const SMART_LABEL = "Smarter search";
-export const MARK_LABEL = "Let my own AI read this entry";
+export const MARK_LABEL = "Let Your Cloudflare AI read this entry";
 export const MARK_SHORT = "AI";      // the small mark on a card
-export const SMART_ON = "Also finds marked entries by meaning, using the AI in your Cloudflare account.";
+// Seamless own-AI read mode (DESIGN-SEAMLESS P2/P3, Jonah 2026-12-22). DRAFT words, Jonah to approve with the switch screen.
+export const OFF_LIMITS_LABEL = "Keep this entry off-limits to Your Cloudflare AI";
+export const OFF_LIMITS_SHORT = "Off-limits";
+export const READ_MODE_TITLE = "What Your Cloudflare AI may read";
+export const READ_MODE_TEXT = { marked_only: "Only the entries and plans you mark. Off-limits always wins.", all_but_off_limits: "Everything here, except what you mark Off-limits.",
+  mixed: "Not set the same for journal and plans. Choose again." };
+export const READ_MODE_CHANGE = { marked_only: "Let it read everything except Off-limits", all_but_off_limits: "Only what I mark" };
+export const READ_MODE_FAILED = "Couldn't change it. Nothing changed. Try again.";
+export const READ_MODE_LOADING = "Checking what Your Cloudflare AI may read...";
+export const READ_MODE_UNKNOWN = "Couldn't check what Your Cloudflare AI may read. Try again.";
+export const READ_MODE_CHANGED = "Your AI setting changed on another device. Check the switches and save again.";
+// Letting the AI read MORE is done in the pod's own tab, never in BasalMind's page (it could cover the button). Less is fine anywhere.
+export const READ_MODE_WIDEN_TOP = "To let Your Cloudflare AI read more, open your pod in its own tab.";
+export const READ_MODE_OPEN_TAB = "Open my pod";
+// The flags a form shows. Off-limits is in every mode and always wins; "may read" means something only in marked_only (and while the mode is mixed).
+// A text save never changes a flag: each flag changes by its own "mark" op, sent only when the person moved that switch (src/facet_store.js).
+export const visibleFlags = (mode) => (mode === "all_but_off_limits" ? ["ai_off_limits"] : ["ai_may_read", "ai_off_limits"]);
+// The body of one journal/plans form save (panel.js doSave): null while the mode is unknown or mixed (the form draws no Save then). A text save
+// never carries a flag change; a switch the person moved since the form opened goes as its own mark op in the same receipt; the mode it was drawn for goes too.
+export function formSaveBody({ add, list, id, value, stored, now, mode }) {
+  if (!["marked_only", "all_but_off_limits"].includes(mode)) return null;
+  const ops = add ? [{ op: "add", list, id, value: { ...value, ai_may_read: !!now.ai_may_read, ai_off_limits: !!now.ai_off_limits } }]
+    : [{ op: "set", list, id, value }, ...markOps(list, id, stored, now)];
+  return { ops, mode };
+}
+export function markOps(list, id, stored, now) {
+  return ["ai_may_read", "ai_off_limits"].filter((f) => !!stored[f] !== !!now[f]).map((f) => ({ op: "mark", list, id, flag: f, on: !!now[f] }));
+}
+export const SMART_ON = "Also finds entries Your Cloudflare AI may read, by meaning, using the AI in your Cloudflare account.";      // DRAFT
 export const SMART_DOWN = "Smarter search is not available right now. Showing word matches.";
 export const ALWAYS = "If you are having an emergency, call 911.";
 export const VOICE_TIP = "Tip: tap the microphone on your keyboard to talk instead of type.";      // DRAFT
@@ -25,10 +53,11 @@ export const DELETE_UNSURE = "We couldn't confirm whether your entries were dele
 export const PRIVATE_INPUT = { autocomplete: "off", spellcheck: "false", autocorrect: "off", autocapitalize: "off", writingsuggestions: "false", "data-gramm": "false", "data-gramm_editor": "false" };
 const DELETE_ALL_ASK = "Delete every journal entry? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days.";
 
-// An on/off switch with its state in words, used for "may my own AI read this". Off unless the person turns it on; Save never changes it.
-export function markSwitch(el, label, on, change) {
+// An on/off switch with its state in words, used for "may my own AI read this" and "keep this off-limits". Off unless the person turns it on;
+// only a switch the person moved is sent, as its own "mark" op.
+export function markSwitch(el, label, on, change, id = "ai_may_read") {
   const state = el("span", { class: "switch-state", text: on ? "On" : "Off" });
-  const node = el("button", { type: "button", role: "switch", class: "switch", id: "ai_may_read", "aria-checked": on ? "true" : "false", "aria-label": label,
+  const node = el("button", { type: "button", role: "switch", class: "switch", id, "aria-checked": on ? "true" : "false", "aria-label": label,
     onclick: () => {
       on = !on;
       node.setAttribute("aria-checked", on ? "true" : "false");
@@ -117,6 +146,35 @@ export function makeJournal(d) {
   const footText = (things) => ALWAYS + " " + safety().crisisLine + " " + helpline(things);
   const footLine = (things) => el("p", { class: "journal-note", "data-role": "journal-helpline", text: footText(things) });
 
+  // The small mark on a card says what the current mode makes of this entry: "AI" = marked readable (marked_only), "Off-limits" (all_but_off_limits).
+  function cardMark(it) {
+    if (it.ai_off_limits) return el("span", { class: "journal-mark", title: OFF_LIMITS_LABEL, "aria-label": "Off-limits to Your Cloudflare AI", text: OFF_LIMITS_SHORT });
+    if (d.readMode && d.readMode.mode === "marked_only" && it.ai_may_read) return el("span", { class: "journal-mark", title: "Your Cloudflare AI may read this entry", "aria-label": "Your Cloudflare AI may read this entry", text: MARK_SHORT });
+    return null;
+  }
+
+  // What the person's own AI may read; a change needs a fresh passkey tap in the pod (src/ai_read_mode.js). Only where the pod has an AI at all.
+  function readModeRow() {
+    const r = d.readMode, s = d.smart;
+    if (!r || !s || !s.available) return null;
+    if (!r.loaded) return el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", role: r.failed ? "alert" : "status", text: r.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
+      r.failed ? btn("Try again", d.readModeLoad, "link", { id: "read-mode-retry" }) : null);
+    const choices = r.mode === "mixed" ? ["marked_only", "all_but_off_limits"] : [r.mode === "all_but_off_limits" ? "marked_only" : "all_but_off_limits"];
+    const row = el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", text: READ_MODE_TITLE + ": " + READ_MODE_TEXT[r.mode] }));
+    for (const to of choices) {
+      if (to === "all_but_off_limits" && d.framed) {      // wider: only in the pod's own tab
+        row.append(el("span", { class: "journal-note", text: READ_MODE_WIDEN_TOP }), btn(READ_MODE_OPEN_TAB, () => d.openPodTab(), "link", { id: "read-mode-open-tab" }));      // no allow-popups: the page opens the pod's own tab
+        continue;
+      }
+      const b = btn(to === "marked_only" ? READ_MODE_CHANGE.all_but_off_limits : READ_MODE_CHANGE.marked_only, () => d.readModeChange(to), "link", { id: "read-mode-" + to });
+      b.disabled = !!r.busy;
+      row.append(b);
+    }
+    if (r.error) row.append(el("span", { class: "journal-note", role: "alert", text: READ_MODE_FAILED }));
+    return row;
+  }
+
+
   function entryEl(it) {
     const open = opened.has(it.id);
     const head = el("button", { type: "button", class: "journal-card", "data-id": it.id, "aria-expanded": open ? "true" : "false",
@@ -128,7 +186,7 @@ export function makeJournal(d) {
         next.firstChild.focus();
       } },
       el("span", { class: "main" }, it.day + " - " + String(it.thing).replace(/_/g, " "),
-        it.ai_may_read ? el("span", { class: "journal-mark", title: "Your own AI may read this entry", "aria-label": "Your own AI may read this entry", text: MARK_SHORT }) : null), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
+        cardMark(it)), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
     if (!open) return el("div", { class: "item journal-item" }, head);
     return el("div", { class: "item journal-item" }, head,
       promptText(it.prompt) ? el("div", { class: "journal-note", text: promptText(it.prompt) }) : null,
@@ -228,7 +286,7 @@ export function makeJournal(d) {
     return el("div", { class: "panel journal" },
       el("div", { class: "journal-bar" }, btn("Write an entry", d.add, "primary", { id: "add" }), info, d.footer()),
       notes, d.receipt(),
-      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search), smartRow(),
+      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search), smartRow(), readModeRow(),
       el("div", { class: "journal-scroll" }, list, more, tools),
       foot);
   }
