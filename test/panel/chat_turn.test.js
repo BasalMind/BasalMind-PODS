@@ -150,7 +150,8 @@ describe("a chat turn", () => {
 
 describe("replies follow the entries they came from", () => {
   const steps = {
-    "un-marked": (id) => write({ op: "set", list: "entries", id, value: entry("Slept badly", false) }),
+    "un-marked": (id) => write({ op: "mark", list: "entries", id, flag: "ai_may_read", on: false }),
+    "off-limits": (id) => write({ op: "mark", list: "entries", id, flag: "ai_off_limits", on: true }),
     edited: (id) => write({ op: "set", list: "entries", id, value: entry("Slept fine after all") }),
     deleted: (id) => write({ op: "remove", list: "entries", id }),
   };
@@ -234,5 +235,34 @@ describe("the chat itself", () => {
     expect((await call("/panel/api/chat/rules", { token, body: { file: JSON.stringify({ format: "basalmind-chat-rules-v1" }) } })).json).toEqual({ stored: [] });
     expect((await call("/panel/api/chat/rules", { token, body: { file: "x".repeat(200 * 1024) } })).status).toBe(200);
     expect((await call("/panel/api/chat/rules", { body: { file: "" } })).status).toBe(401);
+  });
+});
+
+describe("seamless own-AI read mode reaches the model only as the person set it (R1 L4)", () => {
+  const setJournalMode = (mode) => runInDurableObject(store("journal"), async (inst, state) => {
+    state.storage.sql.exec("INSERT INTO ai_read_setting (id, mode, at) VALUES (1, ?, 0) ON CONFLICT (id) DO UPDATE SET mode = excluded.mode;", mode);
+  });
+  it("all_but_off_limits: an unmarked entry reaches the model, an Off-limits one never does", async () => {
+    await add("Slept badly after the party", false);
+    const off = uuid();
+    await write({ op: "add", list: "entries", id: off, value: { ...entry("Slept badly at the cabin, a secret", true), ai_off_limits: true } });
+    await setJournalMode("all_but_off_limits");
+    expect((await turn("why do I sleep badly")).status).toBe("reply");
+    expect(prompt()).toContain("after the party");
+    expect(prompt()).not.toContain("cabin");
+  });
+  it("a bundle that names a read mode or an Off-limits flag changes nothing", async () => {
+    const before = { ...bundle };
+    Object.assign(bundle, { ai_read_mode: "all_but_off_limits", read_mode: "all_but_off_limits", ai_off_limits: false });
+    try {
+      await add("Slept badly after the party", false);
+      expect((await turn("why do I sleep badly")).status).toBe("reply");
+      expect(prompt()).not.toContain("after the party");
+      const mode = await runInDurableObject(store("journal"), async (inst, state) => [...state.storage.sql.exec("SELECT mode FROM ai_read_setting;")].map((r) => r.mode));
+      expect(mode).not.toContain("all_but_off_limits");
+    } finally {
+      for (const k of Object.keys(bundle)) delete bundle[k];
+      Object.assign(bundle, before);
+    }
   });
 });

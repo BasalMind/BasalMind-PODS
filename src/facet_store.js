@@ -31,7 +31,7 @@ import { facet as journal } from "../schema/facets/journal.js";
 import { facet as plans } from "../schema/facets/plans.js";
 import { chatMarks, chatRetrieve } from "./chat_retrieve.js";
 import { ensureSmart, dropVectors, smartState, setSmart, smartSearch, fillVectors } from "./journal_smart.js";
-import { ensureReadMode, readMode, setReadMode, MODES } from "./ai_read_mode.js";
+import { ensureReadMode, readMode, setReadMode, MODES, FLAGS, pruneVectors } from "./ai_read_mode.js";
 
 export const READ_MODE_FACETS = ["journal", "plans"];
 
@@ -204,7 +204,13 @@ export class FacetStore extends DurableObject {
     if (!READ_MODE_FACETS.includes(facet)) throw new FacetError(404, "unknown_facet");
     if (!MODES.includes(body?.mode)) throw new FacetError(400, "bad_mode");
     this.ensure(facet);
-    return { mode: setReadMode((q, ...b) => this.sql(q, ...b), body.mode) };
+    const sql = (q, ...b) => this.sql(q, ...b);
+    let out;
+    this.ctx.storage.transactionSync(() => {
+      out = setReadMode(sql, body.mode);
+      pruneVectors(sql);
+    });
+    return { mode: out };
   }
 
   // What the person's own AI may be shown for one message (src/chat_retrieve.js). The only way chat reads an entry or a plan.
@@ -297,7 +303,15 @@ export class FacetStore extends DurableObject {
     if (typeof receiptId !== "string" || !/^[0-9a-f-]{36}$/.test(receiptId)) throw new FacetError(400, "bad_receipt_id");
     if (!Array.isArray(body.ops) || body.ops.length === 0 || body.ops.length > MAX_OPS_PER_RECEIPT) throw new FacetError(400, "bad_ops");
     const ops = [];
+    const flagged = READ_MODE_FACETS.includes(facet);
+    if (flagged && body.mode !== undefined && body.mode !== readMode((q, ...b) => this.sql(q, ...b))) throw new FacetError(409, "mode_changed");      // the panel drew its switches for another mode: reload
     for (const raw of body.ops) {
+      if (raw?.op === "mark") {      // the only way a flag changes (R1 M1 / R2 #3): one flag, on or off, nothing else
+        if (!flagged || !FLAGS.includes(raw.flag) || typeof raw.on !== "boolean" || typeof raw.list !== "string" || !def.lists[raw.list] || typeof raw.id !== "string" || !raw.id
+          || Object.keys(raw).some((k) => !["op", "list", "id", "flag", "on"].includes(k))) throw new FacetError(400, "bad_op");
+        ops.push({ op: "mark", list: raw.list, id: raw.id, value: { [raw.flag]: raw.on } });
+        continue;
+      }
       const r = OP_SCHEMAS[facet].safeParse(raw);
       if (!r.success || r.data.op === "undo") throw new FacetError(400, "bad_op");
       ops.push(r.data);
@@ -321,10 +335,18 @@ export class FacetStore extends DurableObject {
         if (op.op !== "add" && !prior) throw new FacetError(404, "no_such_item");
         if (op.op === "add" && facet === "plans" && this.rows(`SELECT 1 FROM ${this.table(facet, op.list)};`).length) throw new FacetError(409, "item_exists");      // one plan per thing
         if (op.op === "remove") this.sql(`DELETE FROM ${this.table(facet, op.list)} WHERE id = ?;`, op.id);
-        else this.writeItem(facet, def, op.list, op.id, op.value, at);
+        else if (op.op === "mark") {
+          const [flag, on] = Object.entries(op.value)[0];
+          this.sql(`UPDATE ${this.table(facet, op.list)} SET "${flag}" = ?, updated_at = ? WHERE id = ?;`, on ? 1 : 0, at, op.id);
+        } else if (op.op === "set" && flagged) {
+          const keep = Object.fromEntries(FLAGS.map((f) => [f, prior[f] ?? 0]));      // a text save keeps the stored marks, whatever it sent
+          this.writeItem(facet, def, op.list, op.id, { ...op.value, ...keep }, at);
+        } else this.writeItem(facet, def, op.list, op.id, op.value, at);
+        // A mark is kept in the op history as a "set" of the whole row after it (the history's own op names predate marks; Undo reads the prior copy).
+        const logged = op.op === "mark" ? { op: "set", value: this.rowToValue(def, op.list, this.readItem(facet, op.list, op.id)) } : op;
         this.sql(
           `INSERT INTO ${facet}_ops (op_id, receipt_id, op, list, item_id, value_json, at, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);`,
-          opIds[i], receiptId, op.op, op.list, op.id, op.op === "remove" ? null : JSON.stringify(op.value), at,
+          opIds[i], receiptId, logged.op, op.list, op.id, op.op === "remove" ? null : JSON.stringify(logged.value), at,
         );
         this.sql(`INSERT INTO facet_op_prior (op_id, prior_json, at) VALUES (?, ?, ?);`,
           opIds[i], prior ? JSON.stringify(this.rowToValue(def, op.list, prior)) : null, now);
@@ -332,6 +354,7 @@ export class FacetStore extends DurableObject {
       this.sql(`INSERT INTO facet_receipts (receipt_id, kind, ops_hash, undoes, op_ids, leave_out_text, at) VALUES (?, 'write', ?, NULL, ?, ?, ?);`,
         receiptId, opsHash, JSON.stringify(opIds), null, now);
       this.dropSearchData(facet, ops.map((op) => op.id));
+      if (flagged) pruneVectors((q, ...b) => this.sql(q, ...b));
     });
     this.embedLater(facet);
     await this.arm(facet);

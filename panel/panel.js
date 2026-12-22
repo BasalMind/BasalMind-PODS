@@ -4,7 +4,7 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
-import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL, markSwitch, markField, OFF_LIMITS_LABEL } from "/assets/journal.js";
+import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL, markSwitch, visibleFlags, markOps, OFF_LIMITS_LABEL, READ_MODE_CHANGED, READ_MODE_LOADING, READ_MODE_UNKNOWN } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 import { makePlans } from "/assets/plans.js";
 
@@ -503,12 +503,14 @@ function newForm(list, mode, item) {
   const values = {};
   if (!item && S.facet === "journal") values.day = journal.today();
   if (item) for (const f of specFields(list)) if (item[f.name] != null) values[f.name] = f.name === "ai_may_read" || f.name === "ai_off_limits" ? !!item[f.name] : String(item[f.name]);
-  return { list, mode, itemId: item ? item.id : crypto.randomUUID(), values, error: "", saving: false, attempt: null };
+  const stored = { ai_may_read: !!(item && item.ai_may_read), ai_off_limits: !!(item && item.ai_off_limits) };
+  return { list, mode, itemId: item ? item.id : crypto.randomUUID(), values, stored, error: "", saving: false, attempt: null };
 }
 function openForm(list, mode, item) {
   S.list = list;
   S.form = newForm(list, mode, item);
   setView("form");
+  if (READ_MODE_FACETS.includes(S.facet)) readModeLoad();      // another device may have changed it (R1 H2)
 }
 
 function viewForm() {
@@ -527,9 +529,17 @@ function viewForm() {
   const prompts = isJournal ? journal.promptField(F) : null;
   // The person's own yes for any AI, per entry, first in the form so it is on screen without scrolling. Shown where the pod has an AI at all.
   if (isJournal && smart.available) {
-    const field = markField(readMode.mode);      // the one flag this mode shows; the other stays as stored
-    const mark = markSwitch(el, field === "ai_off_limits" ? OFF_LIMITS_LABEL : MARK_LABEL, !!F.values[field], (on) => { F.values[field] = on; }, field);
-    form.append(el("div", { class: "journal-markrow" }, mark));
+    // R1 H1/H2: no switch is drawn on a guessed mode. Until the pod has said its mode, the form waits (no Save).
+    if (!readMode.loaded) {
+      form.append(el("p", { class: "journal-note", role: readMode.failed ? "alert" : "status", text: readMode.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
+        readMode.failed ? btn("Try again", readModeLoad, "link", { id: "read-mode-retry" }) : null);
+      wrap.append(form);
+      return wrap;
+    }
+    for (const field of visibleFlags(readMode.mode)) {
+      const mark = markSwitch(el, field === "ai_off_limits" ? OFF_LIMITS_LABEL : MARK_LABEL, !!F.values[field], (on) => { F.values[field] = on; }, field);
+      form.append(el("div", { class: "journal-markrow" }, mark));
+    }
   }
   for (const f of specFields(l)) {
     if (f.name === "ai_may_read" || f.name === "ai_off_limits") continue;      // the switch above
@@ -642,9 +652,13 @@ async function doSave() {
     document.querySelector(".panel.journal-form").scrollTop = 0;
     return;
   }
-  const op = F.mode === "add" ? { op: "add", list: l, id: F.itemId, value } : { op: "set", list: l, id: F.itemId, value };
-  const body = { receipt_id: "", ops: [op] };
-  const key = JSON.stringify([op]);
+  const flagged = READ_MODE_FACETS.includes(S.facet);
+  if (flagged && !readMode.loaded) return;      // no switch was drawn: nothing to save yet
+  // A text save never changes a flag (the pod keeps the stored ones); a flag the person moved goes as its own "mark" op in the same receipt.
+  const ops = F.mode === "add" ? [{ op: "add", list: l, id: F.itemId, value }]
+    : [{ op: "set", list: l, id: F.itemId, value }, ...(flagged ? markOps(l, F.itemId, F.stored, F.values) : [])];
+  const body = { receipt_id: "", ops, ...(flagged && readMode.mode !== "mixed" ? { mode: readMode.mode } : {}) };
+  const key = JSON.stringify(body);
   if (!F.attempt || F.attempt.key !== key) F.attempt = { key, receipt_id: crypto.randomUUID() };
   body.receipt_id = F.attempt.receipt_id;
   F.saving = true;
@@ -657,6 +671,11 @@ async function doSave() {
   } catch (e) {
     F.saving = false;
     if (e instanceof ApiError && e.status === 401) return;
+    if (e instanceof ApiError && e.status === 409 && e.code === "mode_changed") {      // drawn for another mode: show the right switches, keep the words
+      F.error = READ_MODE_CHANGED;
+      await readModeLoad();
+      return render();
+    }
     F.error = e instanceof NetError ? "Your private space isn't answering right now." : "Couldn't save. Try again.";
     return render();
   }
@@ -882,13 +901,16 @@ function smartQuery(q) {
 }
 // ---------- what the person's own AI may read (src/ai_read_mode.js; DESIGN-SEAMLESS P2/P3) ----------
 // Read with the session; changed only with a fresh passkey tap here, bound to the chosen mode. Nothing from BasalMind's page can change it.
-const readMode = { mode: "marked_only", loaded: false, busy: false, error: false };
+const READ_MODE_FACETS = ["journal", "plans"];
+const readMode = { mode: null, loaded: false, failed: false, busy: false, error: false };
 async function readModeLoad() {
   try {
     readMode.mode = (await api("/panel/api/ai-read-mode", { method: "GET", auth: true })).mode;
     readMode.loaded = true;
+    readMode.failed = false;
   } catch (e) {
-    readMode.loaded = false;      // no row is drawn: never guess the mode
+    readMode.loaded = false;      // no switch is drawn and nothing is saved: never guess the mode (R1 H1/H2)
+    readMode.failed = true;
   }
   render();
 }
@@ -909,7 +931,8 @@ async function readModeChange(mode) {
 }
 
 const journal = makeJournal({
-  smart, framed: FRAMED, smartToggle, smartQuery, readMode, readModeChange,
+  smart, framed: FRAMED, smartToggle, smartQuery, readMode, readModeChange, readModeLoad, openPodTab: () => send({ type: "open_pod_tab", facet: S.facet }),
+  topUrl: "/open/journal",
   el, btn, render: () => render(), footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: () => (S.data && S.data.lists ? S.data.lists.entries || [] : []),
   add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll,
@@ -917,11 +940,14 @@ const journal = makeJournal({
 
 // ---------- plans (cutback-journal-1) ----------
 // One write; null when saved, else why not. The receipt, Undo and Delete now are the journal's.
-async function writeOp(op, receipt_id) {
+async function writeOp(opOrOps, receipt_id) {
+  const ops = Array.isArray(opOrOps) ? opOrOps : [opOrOps];
+  const op = ops[0];
   let out;
   try {
-    out = await api("/panel/api/facet/plans/ops", { auth: true, body: { receipt_id, ops: [op] } });
+    out = await api("/panel/api/facet/plans/ops", { auth: true, body: { receipt_id, ops, ...(readMode.loaded && readMode.mode !== "mixed" ? { mode: readMode.mode } : {}) } });
   } catch (e) {
+    if (e instanceof ApiError && e.status === 409 && e.code === "mode_changed") { await readModeLoad(); return "mode_changed"; }
     return e instanceof NetError ? "network" : "refused";
   }
   setReceipt({ kind: op.op, receipt_id: out.receipt_id, op_id: out.op_ids[0], undone: false, expired: false });
@@ -930,7 +956,7 @@ async function writeOp(op, receipt_id) {
   return null;
 }
 const plans = makePlans({
-  el, btn, send, framed: FRAMED, readMode, render: () => render(), footer: () => footerEl(), tabs: () => tabsEl(), receipt: () => { renderReceipt(); return receiptEl; },
+  el, btn, send, framed: FRAMED, readMode, readModeLoad, openPodTab: () => send({ type: "open_pod_tab", facet: "plans" }), topUrl: "/open/plans", render: () => render(), footer: () => footerEl(), tabs: () => tabsEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: (thing) => (S.data && S.data.lists ? S.data.lists[thing] || [] : []),
   write: writeOp, remove: (thing, item) => doRemove(thing, item),
 });

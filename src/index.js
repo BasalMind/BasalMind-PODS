@@ -17,7 +17,7 @@ import { bytesToBase64Url } from "./encoding.js";
 import { dumpTables, buildExport } from "./export.js";
 import { InventoryFacet } from "./facets/inventory/index.js";
 import { FacetStore, FacetError, isPanelFacet, ERASABLE_FACETS, UNDO_WINDOW_MS, READ_MODE_FACETS } from "./facet_store.js";
-import { MODES as READ_MODES, DEFAULT_MODE as DEFAULT_READ_MODE } from "./ai_read_mode.js";
+import { MODES as READ_MODES } from "./ai_read_mode.js";
 import { createPanelAuth, setupPanelTables, PanelError, appOrigin, podOriginOf } from "./panel_auth.js";
 import { ASSETS } from "./panel_assets.generated.js";
 import { chatTurn, clearLog, readLog, reconcile, takeRules } from "./chat_turn.js";
@@ -746,14 +746,17 @@ export class PodRoot extends DurableObject {
     app.post("/panel/api/chat/clear", sess(() => clearLog(this.ctx, sql)));
     app.get("/panel/api/chat/log", sess(() => readLog(sql, reach)));
     // Seamless own-AI read mode (src/ai_read_mode.js): read by any unlocked session; set only with a FRESH passkey tap bound to the mode. Both
-    // facets get the same mode; if the second write fails the first is put back, so the two never disagree.
+    // facets get the same mode; if the second write fails the first is put back (two facet objects, so not one transaction); if even that fails, GET
+    // reports "mixed" and the panel asks again.
     const modeOf = (b) => {
       if (!READ_MODES.includes(b?.mode)) throw new PanelError(400, "bad_mode");
       return b.mode;
     };
     app.get("/panel/api/ai-read-mode", sess(async () => {
       const modes = await Promise.all(READ_MODE_FACETS.map((f) => this.facetCall("readMode", f)));
-      return { mode: modes.every((m) => m.mode === modes[0].mode) ? modes[0].mode : DEFAULT_READ_MODE };
+      // R1 M2 / R2 #4: if journal and plans disagree (a put-back that failed), say so: "mixed", never the narrower mode. The panel shows the
+      // switches of both modes and asks for a new choice. Each facet's own view still applies its own mode.
+      return { mode: modes.every((m) => m.mode === modes[0].mode) ? modes[0].mode : "mixed" };
     }));
     app.post("/panel/api/ai-read-mode/begin", sess((c, b, s) => P.beginReadMode(s, modeOf(b))));
     app.post("/panel/api/ai-read-mode", sess(async (c, b, s) => {
@@ -764,7 +767,7 @@ export class PodRoot extends DurableObject {
       try {
         for (const f of READ_MODE_FACETS.slice(1)) await this.facetCall("setReadMode", f, { mode });
       } catch (e) {
-        await this.facetCall("setReadMode", READ_MODE_FACETS[0], { mode: before }).catch(() => {});
+        await this.facetCall("setReadMode", READ_MODE_FACETS[0], { mode: before }).catch(() => {});      // if this fails too, GET says "mixed"
         throw e;
       }
       await P.appendLog("ai_read_mode_set", s.credentialId.slice(0, 6), { mode });      // which mode, never any entry

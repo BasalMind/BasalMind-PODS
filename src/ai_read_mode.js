@@ -1,6 +1,7 @@
 // Seamless own-AI (Jonah 2026-12-22, DESIGN-SEAMLESS.md P2): which journal entries and plans the person's own AI may read.
 //   marked_only        -- today's rule, and the rule for any pod whose owner never chose: only rows marked "my AI may read this" (ai_may_read = 1).
 //   all_but_off_limits -- Jonah's design: every row except the ones the person marked Off-limits (ai_off_limits = 1). A new row is readable.
+// In both modes Off-limits wins over "may read". The two flags change ONLY through a "mark" op (facet_store.js): a text save never touches them.
 // The mode lives in each facet's own SQLite (journal, plans) and is read INSIDE the one view every model reads (ai_readable_passages), so a mode
 // switch or an Off-limits mark counts from the next query, with no cache. Written ONLY by PodRoot's /panel/api/ai-read-mode route after a fresh
 // passkey assertion bound to the chosen mode (src/index.js, src/panel_auth.js purpose "ai_read_mode"). Nothing BasalMind sends -- the signed
@@ -10,7 +11,15 @@ export const MODES = ["marked_only", "all_but_off_limits"];
 export const DEFAULT_MODE = "marked_only";
 
 const rows = (sql, q, ...b) => [...sql(q, ...b)];
-const READABLE = `CASE (SELECT mode FROM ai_read_setting WHERE id = 1) WHEN 'all_but_off_limits' THEN ai_off_limits = 0 ELSE ai_may_read = 1 END`;
+// Off-limits ALWAYS wins, in both modes (R2 decision 2026-12-22): a row marked Off-limits is never read, whatever the mode or its other mark.
+const READABLE = `ai_off_limits = 0 AND ((SELECT mode FROM ai_read_setting WHERE id = 1) = 'all_but_off_limits' OR ai_may_read = 1)`;
+export const FLAGS = ["ai_may_read", "ai_off_limits"];
+
+// Derived data follows the rule: a vector of a row the AI may no longer read is deleted (journal only has vectors).
+export function pruneVectors(sql) {
+  if (!rows(sql, `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'journal_vectors';`).length) return;
+  sql(`DELETE FROM journal_vectors WHERE item_id NOT IN (SELECT entry_id FROM ai_readable_passages);`);
+}
 
 function ensureColumn(sql, table) {
   if (!rows(sql, `PRAGMA table_info(${table});`).some((c) => c.name === "ai_off_limits")) {

@@ -200,7 +200,8 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
 
   function consume({ nonce, exp }) {
     sql(`DELETE FROM used_challenges WHERE expires_at <= ?;`, now());
-    sql(`INSERT INTO used_challenges (nonce, expires_at) VALUES (?, ?);`, nonce, exp);
+    // atomic: two requests carrying the same assertion can both pass checkChallenge; only the first INSERT wins (R2 #6)
+    if (!one(`INSERT INTO used_challenges (nonce, expires_at) VALUES (?, ?) ON CONFLICT (nonce) DO NOTHING RETURNING nonce;`, nonce, exp)) throw new PanelError(400, "challenge_used");
   }
 
   // ---- grants (setup B1 / recovery B3)
@@ -506,7 +507,9 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
     return begin("ai_read_mode", readModeBind(s, mode));
   }
   async function confirmReadMode(s, assertion, mode) {
-    await verifyPasskeyAssertion(assertion, "ai_read_mode", "frame", readModeBind(s, mode));
+    // WIDENING (all_but_off_limits) only in a top-level pod tab: in the frame, BasalMind's page could lay something over the tap (R2 #5).
+    // Narrowing may happen anywhere. Any enabled passkey of this pod may sign, as for erase.
+    await verifyPasskeyAssertion(assertion, "ai_read_mode", mode === "all_but_off_limits" ? "top" : "frame", readModeBind(s, mode));
   }
 
   // Add a device (top-level /setup/add): fresh get() -> register challenge bound

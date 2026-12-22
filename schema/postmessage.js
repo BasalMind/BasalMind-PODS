@@ -17,6 +17,8 @@
 //   smart_search_off          the person switched it off (the page records the withdrawal)
 //   open_source {id}          (0.1.6) the person tapped a plan's source link: the PAGE opens the address it holds for that id, from its own list
 //                             (no allow-popups; a pod never names the address)
+//   open_pod_tab {facet}      (seamless) the person wants their AI to read MORE: that is chosen only in the pod's own tab, so the PAGE opens
+//                             https://<pod>/open/<facet> top-level (no allow-popups). Carries nothing else.
 // Into the panel (from BasalMind's page):
 //   smart_search_ok {nonce, version}  the answer to THIS panel's pending ask; any other is ignored, so the page alone never turns it on
 //   show {facet, list?}       switch the open tile without a reload (keeps the session)
@@ -41,6 +43,7 @@ export const PanelOut = z.union([
   z.strictObject({ type: z.literal("smart_search_ask"), nonce: z.uuid() }),
   z.strictObject({ type: z.literal("smart_search_off") }),
   z.strictObject({ type: z.literal("open_source"), id: Field() }),
+  z.strictObject({ type: z.literal("open_pod_tab"), facet: z.enum(["journal", "plans"]) }),
 ]);
 
 export const PanelIn = z.union([

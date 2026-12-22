@@ -93,7 +93,7 @@ describe("smarter journal search", () => {
     expect(await vectors()).toEqual([yes.id]);
     expect(no.id).not.toBe(yes.id);
     await setAI({ run: async () => { throw new Error("down"); } });
-    await p.write({ op: "set", id: yes.id, value: { thing: "alcohol", day: "2026-12-20", text: "I dozed all day", ai_may_read: false } });
+    await p.write({ op: "mark", id: yes.id, flag: "ai_may_read", on: false });      // a flag changes only by its own op
     expect(await vectors()).toEqual([]);
     const seen = await runInDurableObject(store(), async (inst, state) => [...state.storage.sql.exec("SELECT entry_id FROM ai_readable_passages;")].length);
     expect(seen).toBe(0);

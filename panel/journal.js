@@ -17,11 +17,22 @@ export const MARK_SHORT = "AI";      // the small mark on a card
 export const OFF_LIMITS_LABEL = "Keep this entry off-limits to my own AI";
 export const OFF_LIMITS_SHORT = "Off-limits";
 export const READ_MODE_TITLE = "What your own AI may read";
-export const READ_MODE_TEXT = { marked_only: "Only the entries and plans you mark.", all_but_off_limits: "Everything here, except what you mark Off-limits." };
+export const READ_MODE_TEXT = { marked_only: "Only the entries and plans you mark. Off-limits always wins.", all_but_off_limits: "Everything here, except what you mark Off-limits.",
+  mixed: "Not set the same for journal and plans. Choose again." };
 export const READ_MODE_CHANGE = { marked_only: "Let it read everything except Off-limits", all_but_off_limits: "Only what I mark" };
 export const READ_MODE_FAILED = "Couldn't change it. Nothing changed. Try again.";
-// The one flag a form shows in each mode; the other flag is kept as stored (never reset by a save).
-export const markField = (mode) => (mode === "all_but_off_limits" ? "ai_off_limits" : "ai_may_read");
+export const READ_MODE_LOADING = "Checking what your own AI may read...";
+export const READ_MODE_UNKNOWN = "Couldn't check what your own AI may read. Try again.";
+export const READ_MODE_CHANGED = "Your AI setting changed on another device. Check the switches and save again.";
+// Letting the AI read MORE is done in the pod's own tab, never in BasalMind's page (it could cover the button). Less is fine anywhere.
+export const READ_MODE_WIDEN_TOP = "To let your own AI read more, open your pod in its own tab.";
+export const READ_MODE_OPEN_TAB = "Open my pod";
+// The flags a form shows. Off-limits is in every mode and always wins; "may read" means something only in marked_only (and while the mode is mixed).
+// A text save never changes a flag: each flag changes by its own "mark" op, sent only when the person moved that switch (src/facet_store.js).
+export const visibleFlags = (mode) => (mode === "all_but_off_limits" ? ["ai_off_limits"] : ["ai_may_read", "ai_off_limits"]);
+export function markOps(list, id, stored, now) {
+  return ["ai_may_read", "ai_off_limits"].filter((f) => !!stored[f] !== !!now[f]).map((f) => ({ op: "mark", list, id, flag: f, on: !!now[f] }));
+}
 export const SMART_ON = "Also finds marked entries by meaning, using the AI in your Cloudflare account.";
 export const SMART_DOWN = "Smarter search is not available right now. Showing word matches.";
 export const ALWAYS = "If you are having an emergency, call 911.";
@@ -34,7 +45,8 @@ export const DELETE_UNSURE = "We couldn't confirm whether your entries were dele
 export const PRIVATE_INPUT = { autocomplete: "off", spellcheck: "false", autocorrect: "off", autocapitalize: "off", writingsuggestions: "false", "data-gramm": "false", "data-gramm_editor": "false" };
 const DELETE_ALL_ASK = "Delete every journal entry? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days.";
 
-// An on/off switch with its state in words, used for "may my own AI read this". Off unless the person turns it on; Save never changes it.
+// An on/off switch with its state in words, used for "may my own AI read this" and "keep this off-limits". Off unless the person turns it on;
+// only a switch the person moved is sent, as its own "mark" op.
 export function markSwitch(el, label, on, change, id = "ai_may_read") {
   const state = el("span", { class: "switch-state", text: on ? "On" : "Off" });
   const node = el("button", { type: "button", role: "switch", class: "switch", id, "aria-checked": on ? "true" : "false", "aria-label": label,
@@ -128,22 +140,32 @@ export function makeJournal(d) {
 
   // The small mark on a card says what the current mode makes of this entry: "AI" = marked readable (marked_only), "Off-limits" (all_but_off_limits).
   function cardMark(it) {
-    if (d.readMode && d.readMode.mode === "all_but_off_limits") {
-      return it.ai_off_limits ? el("span", { class: "journal-mark", title: OFF_LIMITS_LABEL, "aria-label": "Off-limits to your own AI", text: OFF_LIMITS_SHORT }) : null;
-    }
-    return it.ai_may_read ? el("span", { class: "journal-mark", title: "Your own AI may read this entry", "aria-label": "Your own AI may read this entry", text: MARK_SHORT }) : null;
+    if (it.ai_off_limits) return el("span", { class: "journal-mark", title: OFF_LIMITS_LABEL, "aria-label": "Off-limits to your own AI", text: OFF_LIMITS_SHORT });
+    if (d.readMode && d.readMode.mode === "marked_only" && it.ai_may_read) return el("span", { class: "journal-mark", title: "Your own AI may read this entry", "aria-label": "Your own AI may read this entry", text: MARK_SHORT });
+    return null;
   }
 
   // What the person's own AI may read; a change needs a fresh passkey tap in the pod (src/ai_read_mode.js). Only where the pod has an AI at all.
   function readModeRow() {
     const r = d.readMode, s = d.smart;
-    if (!r || !r.loaded || !s || !s.available) return null;
-    const other = r.mode === "all_but_off_limits" ? "marked_only" : "all_but_off_limits";
-    const change = btn(READ_MODE_CHANGE[r.mode], () => d.readModeChange(other), "link", { id: "read-mode-change" });
-    change.disabled = !!r.busy;
-    return el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", text: READ_MODE_TITLE + ": " + READ_MODE_TEXT[r.mode] }), change,
-      r.error ? el("span", { class: "journal-note", role: "alert", text: READ_MODE_FAILED }) : null);
+    if (!r || !s || !s.available) return null;
+    if (!r.loaded) return el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", role: r.failed ? "alert" : "status", text: r.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
+      r.failed ? btn("Try again", d.readModeLoad, "link", { id: "read-mode-retry" }) : null);
+    const choices = r.mode === "mixed" ? ["marked_only", "all_but_off_limits"] : [r.mode === "all_but_off_limits" ? "marked_only" : "all_but_off_limits"];
+    const row = el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", text: READ_MODE_TITLE + ": " + READ_MODE_TEXT[r.mode] }));
+    for (const to of choices) {
+      if (to === "all_but_off_limits" && d.framed) {      // wider: only in the pod's own tab
+        row.append(el("span", { class: "journal-note", text: READ_MODE_WIDEN_TOP }), btn(READ_MODE_OPEN_TAB, () => d.openPodTab(), "link", { id: "read-mode-open-tab" }));      // no allow-popups: the page opens the pod's own tab
+        continue;
+      }
+      const b = btn(to === "marked_only" ? READ_MODE_CHANGE.all_but_off_limits : READ_MODE_CHANGE.marked_only, () => d.readModeChange(to), "link", { id: "read-mode-" + to });
+      b.disabled = !!r.busy;
+      row.append(b);
+    }
+    if (r.error) row.append(el("span", { class: "journal-note", role: "alert", text: READ_MODE_FAILED }));
+    return row;
   }
+
 
   function entryEl(it) {
     const open = opened.has(it.id);
