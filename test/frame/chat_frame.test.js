@@ -292,7 +292,8 @@ describe("when something fails", () => {
     await send();
     dom.fromPage(TURN());
     await tick(12);
-    expect(words()).toContain("Your Cloudflare AI could not answer.");
+    expect(words()).toContain("You've used today's free AI replies on your Cloudflare account. They reset at ");      // the daily cap says so and when it comes back (DRAFT words)
+    expect(words()).not.toContain("could not answer");
     expect(out().map((m) => m.type)).toEqual(["submit"]);      // the pod said nothing by itself
     $("ask-basalmind").click();
     await tick();
@@ -301,6 +302,32 @@ describe("when something fails", () => {
     expect(out()[1].re).toBe(out()[0].nonce);      // BL#22546: the intent nonce the words were logged under, so BasalMind's answer is filed under them
     expect(out()[1].nonce).not.toBe(out()[0].nonce);      // the pairing token stays fresh: a late line for the first wait never ends this one
     expect(ChatFrameOut.safeParse(out()[1]).success).toBe(true);
+  });
+  it("any other failure keeps the plain line and gives no reason (it could come from a marked entry)", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "unavailable" });
+    type("hi there");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    expect(words()).toContain("Your Cloudflare AI could not answer.");
+    expect(words()).not.toContain("free AI replies");
+    expect($("ask-basalmind")).toBeTruthy();
+  });
+  it("the daily-cap line names the reset in the person's own clock: the next 00:00 UTC", async () => {
+    await unlockIt();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-22T23:59:30Z"));
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "limit" });
+    type("hi");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    const at = new Date("2026-12-23T00:00:00Z").toLocaleTimeString([], { hour: "numeric", timeZoneName: "short" });
+    expect(words()).toContain(`They reset at ${at}.`);
+    vi.useRealTimers();
   });
   it("says so inside the frame when BasalMind never answers, and lets the person try again", async () => {
     await unlockIt();

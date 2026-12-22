@@ -150,13 +150,23 @@ export function makeChat(d) {
     } else if (status === "blocked" && r.line) {
       push({ who: "ai", text: r.line });
     } else {
-      fail = { text: w.text, nonce: w.nonce, retry: status === "need_bundle" };      // never says why: the reason could come from a marked entry
+      // never says why, EXCEPT the daily cap: "limit" comes from this pod's own counters (chat_turn.js DAILY_TURNS / DAILY_NEURONS), not from any entry,
+      // and the person should know it is today's free allowance and when it comes back (Jonah via orchestrator 12-22, option a)
+      fail = { text: w.text, nonce: w.nonce, retry: status === "need_bundle", limit: status === "limit" };
       if (status === "need_bundle") held = null;
     }
     await load(g, false).catch(() => {});      // refreshes the held hash only
     if (g === gen) d.render();
   }
 
+  // The daily caps reset at 00:00 UTC (chat_turn.js reserveTurn keys them by the UTC date). Shown in the person's own clock. DRAFT words, for Jonah at the freeze.
+  function limitLine(now) {
+    const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+    let at = "";
+    try { at = next.toLocaleTimeString([], { hour: "numeric", minute: next.getMinutes() ? "2-digit" : undefined, timeZoneName: "short" }); } catch { at = ""; }      // the person's own browser clock and zone
+    return at ? `You've used today's free AI replies on your Cloudflare account. They reset at ${at}.`      // DRAFT (Jonah 12-22, approved in intent)
+      : "You've used today's free AI replies on your Cloudflare account. They reset at midnight UTC.";      // DRAFT: no zone known
+  }
   // One reply of BasalMind's own. Drawn labelled BASALMIND, kept only on screen.
   function say(m) {
     // a line ends the wait only when it is the ANSWER to it (`re` = the submit nonce, or the fallback token); a notice (report thanks, a chip answer) never does
@@ -301,7 +311,7 @@ export function makeChat(d) {
       for (const it of items) { list.append(line(it)); if (reporting === it) list.append(reportPanel()); }
       if (busy && !fail) list.append(el("div", { class: "turn turn-ai" }, el("span", { class: "who", text: running ? "Your Cloudflare AI" : "BasalMind" }), el("span", { class: "dots", role: "status", "aria-label": running ? "Your Cloudflare AI is answering" : "Sending" }, el("i"), el("i"), el("i"))));
       if (fail) {
-        list.append(el("div", { class: "turn turn-note" }, el("p", { class: "turn-text", text: "Your Cloudflare AI could not answer." }),
+        list.append(el("div", { class: "turn turn-note" }, el("p", { class: "turn-text", text: fail.limit ? limitLine(new Date()) : "Your Cloudflare AI could not answer." }),
           el("div", { class: "row" }, btn("Ask BasalMind instead", () => askBasalMind(), "link", { id: "ask-basalmind" }), fail.retry ? btn("Try again", () => tryAgain(), "link", { id: "try-again" }) : null)));
       }
       if (loadFailed) list.append(el("div", { class: "turn turn-note" }, el("p", { class: "turn-text", text: "Your chat could not be opened." }), btn("Try again", () => { loadFailed = false; d.render(); open(); }, "link", { id: "reopen" })));
