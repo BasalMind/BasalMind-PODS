@@ -32,6 +32,7 @@ import { facet as plans } from "../schema/facets/plans.js";
 import { chatMarks, chatRetrieve } from "./chat_retrieve.js";
 import { ensureSmart, dropVectors, smartState, setSmart, smartSearch, fillVectors } from "./journal_smart.js";
 import { ensureReadMode, readMode, setReadMode, MODES, FLAGS, pruneVectors } from "./ai_read_mode.js";
+import { dumpTables, FACET_EXCLUDED } from "./export.js";
 
 export const READ_MODE_FACETS = ["journal", "plans"];
 
@@ -41,6 +42,7 @@ const ALARM_RETRY_MS = 60 * 60 * 1000;
 export const PURGE_SLACK_MS = 1000;      // purge() keeps a copy exactly as old as the window, so the alarm fires just after it
 
 const DEFS = { health, money, memoir, journal, plans };
+export const DEFS_FOR_TEST = DEFS;      // test/panel/export_all.test.js: a defined facet must be in the person's export once it is a panel facet
 // Facets a person can empty in one step (with a fresh passkey tap, src/index.js).
 export const ERASABLE_FACETS = ["journal"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,7 +88,7 @@ export class FacetStore extends DurableObject {
   // The only RPC entry (PodRoot.facetCall). Errors come back as data so their
   // status survives the RPC boundary.
   async call(method, facet, body) {
-    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch", "chatRetrieve", "chatMarks", "readMode", "setReadMode"].includes(method)) return { __error: "bad_method", status: 400 };
+    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch", "chatRetrieve", "chatMarks", "readMode", "setReadMode", "exportTables"].includes(method)) return { __error: "bad_method", status: 400 };
     try {
       return await this[method](facet, body);
     } catch (e) {
@@ -372,6 +374,15 @@ export class FacetStore extends DurableObject {
     this.embedLater(facet);
     await this.arm(facet);
     return { receipt_id: receiptId, op_ids: opIds };
+  }
+
+  // The person's own copy of this facet (pod-export-1): every item table (incl. ai_may_read / ai_off_limits), the read mode and the smart setting, namespaced "<facet>/<table>".
+  // Only PodRoot calls it, and only for the panel export after a fresh passkey tap; the signed GET /export never reaches a facet.
+  async exportTables(facet) {
+    this.ensure(facet);
+    const out = {};
+    for (const [name, rows] of Object.entries(dumpTables((q, ...b) => this.sql(q, ...b), FACET_EXCLUDED(facet), { strict: true }))) out[`${facet}/${name}`] = rows;
+    return out;
   }
 
   // Delete all (cutback-journal-1): every entry AND every copy kept for Undo goes in one transaction. Nothing here can be undone by the panel

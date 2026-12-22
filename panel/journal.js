@@ -274,8 +274,8 @@ export function makeJournal(d) {
       ? el("div", { class: "journal-help" }, el("p", { text: DELETE_ALL_ASK }), el("div", { class: "error", role: "alert", text: error }),
           el("div", { class: "row" }, btn("Delete all entries", doErase, "danger", { id: "erase-yes" }), btn("Keep them", () => { asking = false; error = ""; d.render(); }, "", { id: "erase-no" })))
       : el("div", { class: "row" },
-          d.framed ? null : btn("Download my journal", () => download(exportText(d.items()), "text/plain", "my-journal.txt"), "link", { id: "download" }),
-          d.framed ? null : btn("Download everything (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
+          d.framed ? null : btn("Download my journal (text)", () => download(exportText(d.items()), "text/plain", "my-journal.txt"), "link", { id: "download" }),
+          d.framed ? null : btn("Download my journal (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
           btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
     const notes = el("div", { class: "journal-about" },
       el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: d.smart && d.smart.on ? NOTE_SEARCH_SMART : NOTE_SEARCH }),
