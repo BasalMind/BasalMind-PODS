@@ -125,7 +125,7 @@ class ApiError extends Error {
 }
 class NetError extends Error {}
 
-async function api(path, { method = "POST", body, auth = false, timeout = TIMEOUT_MS } = {}) {
+async function api(path, { method = "POST", body, auth = false, timeout = TIMEOUT_MS, raw = false } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   const headers = {};
@@ -145,6 +145,7 @@ async function api(path, { method = "POST", body, auth = false, timeout = TIMEOU
   } finally {
     clearTimeout(timer);
   }
+  if (raw && res.ok) return await res.text();      // the export download: a JSONL file, not JSON
   let json = null;
   try {
     json = await res.json();
@@ -936,12 +937,25 @@ async function readModeChange(mode) {
   await readModeLoad();      // show what the pod says, not what was asked
 }
 
+// ---------- download all my data (src/index.js /panel/api/export; pod-export-1) ----------
+// A fresh passkey tap bound to purpose "export", only in the pod's own tab (the journal draws the button there only). The file goes to this browser and nowhere else.
+async function exportAll() {
+  const begin = await api("/panel/api/export/begin", { auth: true, body: {} });
+  const a = await assertion(begin);
+  const text = await api("/panel/api/export", { auth: true, body: { assertion: a }, raw: true, timeout: 5 * TIMEOUT_MS });
+  const link = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/jsonl" })), download: "my-pod-data.jsonl" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 const journal = makeJournal({
   smart, framed: FRAMED, smartToggle, smartQuery, readMode, readModeChange, readModeLoad, openPodTab: () => send({ type: "open_pod_tab", facet: S.facet }),
   topUrl: "/open/journal",
   el, btn, render: () => render(), footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: () => (S.data && S.data.lists ? S.data.lists.entries || [] : []),
-  add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll,
+  add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll, exportAll,
 });
 
 // ---------- plans (cutback-journal-1) ----------

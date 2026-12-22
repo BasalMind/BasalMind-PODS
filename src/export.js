@@ -22,15 +22,20 @@ import { sha256Hex } from "./encoding.js";
 
 export const EXPORT_FORMAT = "basalmind-pod-export-v1";
 // Never exported: replay caches, panel sessions, single-use challenges and grants, and own-AI chat bookkeeping (the chat itself is exported).
-const EXCLUDED_TABLES = new Set(["request_nonces", "panel_sessions", "used_challenges", "consumed_grants", "grant_failures", "chat_turns_used", "chat_bundle", "chat_state", "chat_turn_stats"]);
+// Also never exported (pod-export-1): the passkeys table (device credentials; the person sees a small devices list instead), panel_meta (carries the setup grant id), failed_unlocks and log_ack (bookkeeping).
+const EXCLUDED_TABLES = new Set(["request_nonces", "panel_sessions", "used_challenges", "consumed_grants", "grant_failures", "chat_turns_used", "chat_bundle", "chat_state", "chat_turn_stats", "passkeys", "panel_meta", "failed_unlocks", "log_ack"]);
+// A facet's own store (pod-export-1): the item tables, the read mode and the smart-search setting go out; derived vectors, the usage counter, and the Undo / edit-history bookkeeping never do.
+// <facet>_ops is not exported: forget() nulls its copies, and a deleted entry lingers there up to the Undo window; the item tables are the person's whole current data.
+export const FACET_EXCLUDED = (facet) => new Set(["journal_vectors", "journal_smart_use", "facet_self", "facet_receipts", "facet_op_prior", `${facet}_ops`]);
 
-// Returns { tableName: row[] } for every user table in this DO's SQLite.
-export function dumpTables(sql) {
+// Returns { tableName: row[] } for every user table in this DO's SQLite, minus `exclude` (default: the pod root's list).
+// A BLOB value throws: JSON cannot carry it, and a future binary column must fail loudly instead of corrupting a person's file.
+export function dumpTables(sql, exclude = EXCLUDED_TABLES) {
   const names = [
     ...sql(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name;`),
   ]
     .map((r) => r.name)
-    .filter((n) => !EXCLUDED_TABLES.has(n));
+    .filter((n) => !exclude.has(n));
   const out = {};
   for (const name of names) {
     let rows;
@@ -39,6 +44,7 @@ export function dumpTables(sql) {
     } catch {
       rows = [...sql(`SELECT * FROM "${name}";`)]; // WITHOUT ROWID table
     }
+    for (const row of rows) for (const v of Object.values(row)) if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) throw new Error(`export: table ${name} holds a BLOB value`);
     out[name] = rows;
   }
   return out;

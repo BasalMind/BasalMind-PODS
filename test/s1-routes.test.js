@@ -252,6 +252,22 @@ describe("GET /export (owner-only)", () => {
     expect((await res.json()).reason).toBe("owner-only");
   });
 
+  it("never returns a facet table: journal, plans and health data leave only through the panel route (pod-export-1)", async () => {
+    await freshPod("pod-root");
+    const facet = env.FACET_STORE.get(env.FACET_STORE.idFromName("journal"));
+    await runInDurableObject(facet, async (inst) => {
+      inst.ensure("journal");
+      inst.sql(`INSERT INTO journal_entries (id, thing, day, text, updated_at) VALUES ('sig-1', 'alcohol', '2026-12-22', 'SIGNED-ROUTE-MUST-NOT-SEE-THIS', 1);`);
+    });
+    const res = await signedFetch(podRootStub("pod-root"), await owner(), "/export");
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const manifest = JSON.parse(text.split("\n")[0]);
+    expect(Object.keys(manifest.tables).filter((t) => t.includes("/"))).toEqual([]);      // facet tables are namespaced "<facet>/<table>"
+    expect(text).not.toContain("SIGNED-ROUTE-MUST-NOT-SEE-THIS");
+    for (const never of ["passkeys", "panel_meta", "failed_unlocks", "log_ack"]) expect(Object.keys(manifest.tables)).not.toContain(never);
+  });
+
   it("rejects a forged owner signature", async () => {
     const stub = await freshPod("exp-forged");
     expect((await signedFetch(stub, await mallory(OWNER_DID), "/export")).status).toBe(401);
