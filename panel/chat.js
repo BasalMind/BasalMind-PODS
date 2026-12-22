@@ -123,13 +123,13 @@ function summaryLine() {
 
 // What the person's own AI may read. NARROWING (to only the entries they mark) is a pod-drawn choice here that needs a fresh passkey tap bound to the mode (PODS /panel/api/ai-read-mode).
 // WIDENING (to everything except Off-limits) is never done inside this frame: a frame tap could be overlaid by the page around it. The strip only asks the page to open the pod's own
-// top-level space (open_read_mode, no words); the tap that widens happens there. Nothing BasalMind sends can change the mode.
+// top-level space (open_pod_tab, no words); the tap that widens happens there. Nothing BasalMind sends can change the mode.
 function readModeLine() {
   const wide = readMode === "all_but_off_limits";
   const now = readMode === null ? "What my Cloudflare AI reads: not known right now." : wide ? "My Cloudflare AI reads everything except Off-limits." : "My Cloudflare AI reads only the entries I mark.";
   return el("div", { class: "strip strip-lock" }, el("span", { class: "strip-note" + (readMsg ? " error" : ""), role: readMsg ? "alert" : null, text: readMsg || now }),
     wide ? btn("Only marked", () => chooseReadMode("marked_only"), "link", { id: "read-marked", disabled: readBusy })
-      : btn("Change in my space", () => { picking = false; send({ type: "open_read_mode" }); render(); }, "link", { id: "read-widen" }),
+      : btn("Change in my space", () => { picking = false; send({ type: "open_pod_tab", facet: "journal" }); render(); }, "link", { id: "read-widen" }),
     btn("Back", () => { picking = false; readMsg = ""; render(); }, "link", { id: "read-back" }));
 }
 async function loadReadMode() {

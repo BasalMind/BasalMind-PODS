@@ -19,9 +19,9 @@ describe("the closed unions", () => {
     expect(ChatIn.safeParse({ type: "say", text: "hi" }).success).toBe(true);
     expect(keys(ChatIn)).toEqual({ turn: ["payload", "signature", "turn_id"], rules: ["file"], lock: [], say: ["text"] });
   });
-  it("out of the frame: submit, fallback, open_read_mode only. No done, no ready, no state, no height, no error.", () => {
-    expect(types(ChatFrameOut)).toEqual(["fallback", "open_read_mode", "report", "submit"]);
-    expect(keys(ChatFrameOut)).toEqual({ submit: ["held", "nonce", "text"], fallback: ["text"], open_read_mode: [], report: ["answer", "question", "turn_id"] });
+  it("out of the frame: submit, fallback, open_pod_tab only. No done, no ready, no state, no height, no error.", () => {
+    expect(types(ChatFrameOut)).toEqual(["fallback", "open_pod_tab", "report", "submit"]);
+    expect(keys(ChatFrameOut)).toEqual({ submit: ["held", "nonce", "text"], fallback: ["text"], open_pod_tab: ["facet"], report: ["answer", "question", "turn_id"] });
     for (const bad of [{ type: "done", turn_id: T, answered: true }, { type: "height", px: 32 }, { type: "bubble_height", px: 56, turn_id: T }, { type: "state", state: "locked" }, { type: "ready", held: null }, { type: "error" }]) expect(ChatFrameOut.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
   it("the only words that can leave are the ones the person typed (bounded), and nothing else carries any field with a reply", () => {
@@ -30,7 +30,8 @@ describe("the closed unions", () => {
     expect(ChatFrameOut.safeParse({ type: "submit", nonce: "short", text: "hi", held: null }).success).toBe(false);
     expect(ChatFrameOut.safeParse({ type: "submit", nonce: NONCE, text: "hi", held: null, extra: 1 }).success).toBe(false);
     expect(ChatFrameOut.safeParse({ type: "fallback", text: "hi", reason: "quota" }).success).toBe(false);
-    expect(ChatFrameOut.safeParse({ type: "open_read_mode", mode: "all_but_off_limits" }).success).toBe(false);
+    expect(ChatFrameOut.safeParse({ type: "open_pod_tab", facet: "journal", mode: "all_but_off_limits" }).success).toBe(false);
+    expect(ChatFrameOut.safeParse({ type: "open_pod_tab", facet: "https://evil.example" }).success).toBe(false);
   });
 });
 
@@ -55,7 +56,7 @@ describe("the host helpers", () => {
   });
   it("accepts a message only from the pod origin AND the frame window", () => {
     const w = {};
-    const msg = { type: "open_read_mode" };
+    const msg = { type: "open_pod_tab", facet: "journal" };
     expect(acceptChatMessage({ origin: ORIGIN, source: w, data: msg }, { podOrigin: ORIGIN, frameWindow: w })).toEqual(msg);
     expect(acceptChatMessage({ origin: "https://evil.example", source: w, data: msg }, { podOrigin: ORIGIN, frameWindow: w })).toBe(null);
     expect(acceptChatMessage({ origin: ORIGIN, source: {}, data: msg }, { podOrigin: ORIGIN, frameWindow: w })).toBe(null);

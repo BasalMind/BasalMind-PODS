@@ -1,5 +1,5 @@
 // panel/chat.js and chat_view.js run FOR REAL (stand-in DOM, scripted fetch): what the frame draws, and above all what it ever says to BasalMind's page. The page may hear only what the
-// person's own tap causes (submit, fallback, open_read_mode); never a reply, a length, a state, a height, an error or a timing.
+// person's own tap causes (submit, fallback, open_pod_tab); never a reply, a length, a state, a height, an error or a timing.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { ChatFrameOut, ChatIn } from "../../schema/postmessage.js";
@@ -268,7 +268,7 @@ describe("what my AI reads", () => {
     const gets = [];
     globalThis.navigator.credentials.get = async () => { gets.push(1); throw new Error("no"); };
     $("read-widen").click();
-    expect(out()).toEqual([{ type: "open_read_mode" }]);
+    expect(out()).toEqual([{ type: "open_pod_tab", facet: "journal" }]);
     expect(gets).toEqual([]);
     expect(calls.some((c) => c.path === "/panel/api/ai-read-mode/begin")).toBe(false);
   });
@@ -368,6 +368,6 @@ describe("every message the frame ever posts is one the schema allows", () => {
     await tick();
     expect(out().length).toBeGreaterThan(0);
     for (const m of out()) expect(ChatFrameOut.safeParse(m).success, JSON.stringify(m)).toBe(true);
-    for (const m of out()) expect(["submit", "fallback", "open_read_mode", "report"]).toContain(m.type);
+    for (const m of out()) expect(["submit", "fallback", "open_pod_tab", "report"]).toContain(m.type);
   });
 });

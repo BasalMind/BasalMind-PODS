@@ -72,11 +72,11 @@ export const ChatIn = z.union([
 // The chat frame -> BasalMind's page. Each one is caused by the person's own tap in the frame.
 //   submit    : Send in the pod's box. The person's own words, a fresh nonce the pod registered with itself, and the hash of the bundle the pod holds.
 //   fallback  : "Ask BasalMind instead", tapped on a line the pod drew when it could not answer. The same words again; BasalMind answers and keeps it. The reason is never said.
-//   open_read_mode : "Change in my space": the PAGE opens the pod's own top-level space (a tap there cannot be overlaid by the page); no allow-popups.
+//   open_pod_tab : "Change in my space": the PAGE opens the pod's own top-level space (a tap there cannot be overlaid by the page); no allow-popups.
 export const ChatFrameOut = z.union([
   z.strictObject({ type: z.literal("submit"), nonce: z.string().check(z.regex(/^[A-Za-z0-9_-]{22}$/)), text: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)), held: Held() }),
   z.strictObject({ type: z.literal("fallback"), text: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)) }),
-  z.strictObject({ type: z.literal("open_read_mode") }),
+  z.strictObject({ type: z.literal("open_pod_tab"), facet: z.enum(["journal"]) }),
 //   report    : "Send" on the report panel, which showed the person exactly this answer and question first. One answer per message, never automatic, never batched.
   z.strictObject({ type: z.literal("report"), turn_id: TurnId(), question: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)), answer: z.string().check(z.minLength(1), z.maxLength(REPORT_ANSWER_MAX)) }),
 ]);
