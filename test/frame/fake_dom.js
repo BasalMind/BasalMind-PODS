@@ -1,6 +1,8 @@
 // A tiny stand-in DOM, just enough to run panel/chat.js for real in Node (no jsdom in this repo). Not a browser: no layout, no styles.
 export class FakeEl {
-  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.listeners = {}; this._text = ""; this.className = ""; this.style = {}; this.parent = null; this.centred = 0; this.value = ""; this.hidden = false; this.disabled = false; this.scrollTop = 0; this.scrollHeight = 0; this.clientHeight = 0; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.listeners = {}; this._text = ""; this.className = ""; this.style = {}; this.parent = null; this.centred = 0; this.value = ""; this.hidden = false; this.disabled = false; this.scrollTop = 0; }
+  get scrollHeight() { return this._sh ?? 0; } set scrollHeight(v) { this._sh = v; }
+  get clientHeight() { return this._ch ?? 0; } set clientHeight(v) { this._ch = v; }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
   set textContent(v) { this._text = String(v); this.children = []; }
   get firstChild() { return this.children[0] || null; }

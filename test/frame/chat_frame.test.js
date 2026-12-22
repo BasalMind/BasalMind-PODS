@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { ChatFrameOut, ChatIn } from "../../schema/postmessage.js";
-import { installDom } from "./fake_dom.js";
+import { installDom, FakeEl } from "./fake_dom.js";
 
 const APP = "https://app.example";
 const SECRET = "zebra stripes";
@@ -568,6 +568,27 @@ describe("report this answer", () => {
     expect(calls.some((c) => c.path === "/panel/api/chat/turn")).toBe(false);
     expect($("unlock")).not.toBeNull();
   });
+  it("Delete this whole chat while Report is open: BasalMind lines that waited do not come back (R1 r2)", async () => {
+    await answered();
+    open().click();
+    dom.fromPage({ type: "say", text: "queued line" });
+    await tick();
+    expect(words()).not.toContain("queued line");
+    routes["/panel/api/chat/clear"] = () => ({ ok: true });
+    $("chat-clear").click();
+    await tick();
+    $("chat-clear-yes").click();
+    await tick(12);
+    expect(words()).not.toContain("queued line");
+  });
+  it("a 401 on the lock call made with the captured token does not drop a newer session (R1 r2)", async () => {
+    await unlockIt();
+    routes["/panel/api/lock"] = () => ({ status: 401, body: {} });
+    dom.fromPage({ type: "lock" });
+    await tick(8);
+    expect(words()).toContain("Your Cloudflare AI is locked.");      // the person's own lock, not "locked after a while"
+    expect(words()).not.toContain("locked after a while");
+  });
   it("all nine report cells can be reached with the keyboard: the dead ones are buttons, and a press is a miss (R2 F2)", async () => {
     await boot({ v2: true });
     await answered();
@@ -642,6 +663,28 @@ describe("report this answer", () => {
     expect(typeof dom.app.find((n) => n.className === "thread").scrollTop).toBe("number");      // set by arithmetic on the thread itself; scrollIntoView would throw here
     expect(Number.parseInt(panel.style.marginTop, 10)).toBeGreaterThanOrEqual(0);
     expect(Number.parseInt(panel.style.marginTop, 10)).toBeLessThanOrEqual(40);
+  });
+  it("a panel taller than the thread keeps its bottom (the Send/Cancel grid) in view; one that fits is centred (R2-B)", async () => {
+    const geo = { h: 422 };
+    const def = (k, f) => Object.defineProperty(FakeEl.prototype, k, { configurable: true, get() { return f(this); }, set() {} });
+    def("offsetHeight", (n) => (n.className.includes("report") ? geo.h : 0));
+    def("offsetTop", (n) => (n.className.includes("report") ? 500 : 0));
+    const real = Object.getOwnPropertyDescriptor(FakeEl.prototype, "clientHeight");
+    def("clientHeight", (n) => (n.className === "thread" ? 299 : 0));
+    try {
+      await boot({ v2: true });
+      await answered();
+      open().click();
+      const thread = () => dom.app.find((n) => n.className === "thread");
+      expect(thread().scrollTop).toBe(500 + 422 - 299);      // taller: bottom of the panel at the bottom of the thread
+      $("report-cancel").click();
+      geo.h = 100;
+      open().click();
+      expect(thread().scrollTop).toBe(500 - Math.round((299 - 100) / 2));      // fits: centred
+    } finally {
+      delete FakeEl.prototype.offsetHeight; delete FakeEl.prototype.offsetTop;
+      Object.defineProperty(FakeEl.prototype, "clientHeight", real);
+    }
   });
   it("offers no report on the pod's older log lines or on BasalMind's lines, and a lock closes an open panel", async () => {
     await answered();

@@ -38,7 +38,7 @@ async function api(path, { method = "POST", body, auth = false, timeout = TIMEOU
   try {
     const res = await fetch(path, { method, headers, credentials: "omit", body: method === "GET" ? undefined : JSON.stringify(body || {}), signal: ctl.signal });
     if (res.ok) return await res.json();
-    if (res.status === 401 && auth) dropToken("ended");
+    if (res.status === 401 && auth && typeof auth !== "string") dropToken("ended");      // a lock call carries the OLD token: its 401 must not drop a newer session
     throw new ApiError(res.status);
   } finally {
     clearTimeout(timer);
@@ -132,7 +132,10 @@ function render() {
   const t = threadHost.firstChild;
   const rp = threadHost.querySelector ? threadHost.querySelector(".report") : null;
   // opened centred by arithmetic on the thread's own scrollTop. scrollIntoView would scroll BasalMind's page too, across the origin boundary.
-  if (rp && t && chat.takeCentre()) t.scrollTop = Math.max(0, (rp.offsetTop || 0) - Math.round(((t.clientHeight || 0) - (rp.offsetHeight || 0)) / 2));
+  if (rp && t && chat.takeCentre()) {
+    const top = rp.offsetTop || 0, h = rp.offsetHeight || 0, vh = t.clientHeight || 0;
+    t.scrollTop = Math.max(0, h > vh ? top + h - vh : top - Math.round((vh - h) / 2));      // centred when it fits; taller than the thread: the bottom (the Send/Cancel grid) stays in view
+  }
   else if (t && atEnd && !rp) t.scrollTop = t.scrollHeight;
 }
 // The lock line: what the person needs to do, and why it is locked when that was not their own tap.

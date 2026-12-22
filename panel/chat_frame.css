@@ -30,6 +30,7 @@
   }
 }
 * { box-sizing: border-box; }
+html { height: 100%; }
 html, body { margin: 0; background: transparent; color: var(--secondary); font-family: var(--sans); font-size: 16px; line-height: 1.5; }
 body.chat-page { overflow: hidden; height: 100%; }
 #app { min-width: 200px; height: 100%; }

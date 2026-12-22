@@ -197,6 +197,7 @@ export function makeChat(d) {
       await post("/panel/api/chat/clear", {});
       if (g !== gen) return;
       items = [];
+      pendingSay.length = 0;      // lines that waited behind Report must not come back after the chat was deleted
       closeReport();
       fail = null;
       error = "";
@@ -321,6 +322,7 @@ export function makeChat(d) {
       loaded = loadFailed = running = clearing = false;
       fail = null;
       error = "";
+      pendingSay.length = 0;
       closeReport();
       seen.clear();
       intent = null;
