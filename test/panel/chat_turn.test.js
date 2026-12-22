@@ -401,6 +401,17 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
       expect(rows.map((t) => t.text)).toEqual(["Q1 soup?", "Q2 own AI", reply, "Backdated.", "Q3 again", "Future.", reply]);
       expect(rows[5].at).toBeLessThanOrEqual(rows[6].at);      // "Future." is clamped to the turn's own time: never after the reply it came with
     });
+    it("a message the pod could not answer, then answered by BasalMind (Ask BasalMind instead), gets the answer under it", async () => {
+      const n = nonceOf();
+      expect((await intent({ nonce: n, text: "Q1 soup?" })).status).toBe(200);
+      expect(await turn("Q1 soup?", { register: false, extra: { intent: n }, seed: SEEDS.stranger })).toEqual({ status: "refused" });      // the pod could not take it
+      await tick();
+      const answered = ms();
+      await tick();
+      expect((await intent({ nonce: nonceOf(), text: "Q2 bread?" })).status).toBe(200);
+      await turn("Q3", { extra: { between: [{ ...said("core-turn-1300000", "A1 from BasalMind", answered), re: n }] } });
+      expect(await order()).toEqual(["Q1 soup?", "A1 from BasalMind", "Q2 bread?", "Q3", reply]);
+    });
     it("trusts only nonces this pod logged: unknown, cleared or never typed here = the old rule (under the newest row)", async () => {
       const old = nonceOf();
       expect((await intent({ nonce: old, text: "before clear" })).status).toBe(200);

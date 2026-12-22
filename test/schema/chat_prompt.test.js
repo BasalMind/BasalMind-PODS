@@ -108,12 +108,15 @@ describe("BasalMind's rows in the model's history (BL#22546)", () => {
     expect(m[3].content.startsWith(`=== ${label} ===\nA2 late\n=== END ${label} ===\n\n`)).toBe(true);
     expect(m[3].content.split(`=== ${label} ===`)).toHaveLength(2);      // no second copy in the tail
   });
-  it("together they stay within BASALMIND_CHARS; the newest are kept", () => {
-    const rows = [row(1, "user", "Q1"), ...Array.from({ length: 6 }, (_, i) => row(2 + i, "basalmind", String(i).repeat(TURN_CHARS)))];
+  it("together they stay within BASALMIND_CHARS: whole oldest rows go, no kept row is ever cut shorter (the cached prefix stays the same)", () => {
+    const letters = "abcdef";
+    const rows = [row(1, "user", "Q1"), ...Array.from({ length: 6 }, (_, i) => row(2 + i, "basalmind", letters[i].repeat(TURN_CHARS)))];
     const all = JSON.stringify(build({ passages: [], turns: rows }));
-    expect(all).toContain("5".repeat(TURN_CHARS));
-    expect(all).not.toContain("0".repeat(10));
-    const kept = rows.slice(1).map((r) => (all.match(new RegExp(r.text[0], "g")) || []).length).reduce((a, b) => a + b, 0);
-    expect(kept).toBeLessThanOrEqual(BASALMIND_CHARS + 50);
+    const kept = [...letters].filter((c) => all.includes(c.repeat(TURN_CHARS)));
+    expect(kept).toEqual(["d", "e", "f"]);      // 3 x 1200 <= 4000 < 4 x 1200
+    expect([...letters].filter((c) => !kept.includes(c)).every((c) => !all.includes(c.repeat(20)))).toBe(true);
+    const fewer = JSON.stringify(build({ passages: [], turns: rows.slice(0, 6) }));      // before "f" arrived
+    expect(fewer).toContain("c".repeat(TURN_CHARS) + "\\n=== END");      // the same rows, whole
+    expect(BASALMIND_CHARS).toBe(4000);
   });
 });

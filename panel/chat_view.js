@@ -176,13 +176,13 @@ export function makeChat(d) {
 
   function askBasalMind() {
     if (!fail || busy) return;
-    const text = fail.text;
+    const { text, nonce: re } = fail;      // re: the intent nonce the words were logged under (BL#22546), so BasalMind's answer is filed under them
     fail = null;
     busy = true;
     const g = gen;
     const nonce = d.nonce();      // a token only to pair BasalMind's answer with this wait (`say.re`); not an intent
     waiting = { text, nonce, intent: null, timer: setTimer(() => expire(g), CORE_WAIT_MS) };      // a wait for BasalMind's own answer: NO signed turn can run under it
-    d.send({ type: "fallback", text, nonce });
+    d.send({ type: "fallback", text, nonce, ...(re ? { re } : {}) });
     d.render();
   }
   function tryAgain() {

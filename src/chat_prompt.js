@@ -1,7 +1,8 @@
 // What the person's own AI is sent, in the order that lets Cloudflare reuse the start of the prompt (prefix caching): everything that stays the same first,
 // everything that changes per turn last.
 //   1 system text + BasalMind bundle     2 earlier turns     3 THE TAIL: passages + the new message
-// Nothing that changes per turn (a time, an id, passages) may move above the tail. Labels come from core (chat_rules_data.js) and match the system text.
+// Nothing that changes per turn (a time, an id, passages) may move above the tail. BasalMind's own rows (BL#22546) are history: once written they
+// do not change, so they sit at their place in it. Labels come from core (chat_rules_data.js) and match the system text.
 import { CHAT_DATA } from "./chat_rules_data.js";
 
 const LABEL = CHAT_DATA.blocks;
@@ -89,13 +90,11 @@ export function buildMessages({ bundle, turns = [], passages = [], message, cont
   };
   // BL#22546: each of BasalMind's rows is shown WHERE it is in the log (under the message it answered), so the model reads the thread in the order
   // the person saw it. It is still only a quoted data block on the person's side of the exchange, labelled as BasalMind's words: never a turn of
-  // either side. Together they stay within BASALMIND_CHARS (the newest kept).
-  let budget = BASALMIND_CHARS;
-  const quoted = new Map([...saidRows].reverse().map((t) => {
-    const text = data(t.text, Math.min(TURN_CHARS, Math.max(0, budget)));
-    budget -= text.length;
-    return [t, text];
-  }).filter(([, text]) => text.trim()));
+  // either side. Each row is cut to TURN_CHARS on its own, then whole OLDEST rows go until they fit BASALMIND_CHARS: a new reply never rewrites
+  // an older row already in the cached prefix (it can only drop one, which a moving history window does anyway).
+  const rowsIn = saidRows.map((t) => [t, data(t.text, TURN_CHARS)]).filter(([, text]) => text.trim());
+  while (rowsIn.reduce((n, [, text]) => n + text.length, 0) > BASALMIND_CHARS) rowsIn.shift();
+  const quoted = new Map(rowsIn);
   const shownRows = new Set([...window, ...quoted.keys()]);
   for (const t of turns) {
     if (!shownRows.has(t)) continue;
