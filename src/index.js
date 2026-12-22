@@ -816,10 +816,10 @@ export class PodRoot extends DurableObject {
       await P.appendLog("pod_exported", s.credentialId.slice(0, 6), {});      // that it happened, never what was in it
       return new Response(body, { status: 200, headers: { "content-type": "text/jsonl; charset=utf-8", "content-disposition": 'attachment; filename="my-pod-data.jsonl"' } });
     }));
-    app.post("/panel/api/facet/:facet/erase/begin", sess((c, b, s) => { erasable(c); return P.begin("erase", s.credentialId); }));
+    app.post("/panel/api/facet/:facet/erase/begin", sess((c, b, s) => P.beginErase(s, erasable(c))));
     app.post("/panel/api/facet/:facet/erase", sess(async (c, b, s) => {
       const f = erasable(c);
-      await P.confirmErase(s, b.assertion);
+      await P.confirmErase(s, b.assertion, f);
       const out = await this.facetCall("erase", f);
       await P.appendLog("facet_erased", s.credentialId.slice(0, 6), {});      // that it happened, never what was there
       return out;

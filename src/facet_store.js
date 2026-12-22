@@ -43,8 +43,8 @@ export const PURGE_SLACK_MS = 1000;      // purge() keeps a copy exactly as old 
 
 const DEFS = { health, money, memoir, journal, plans };
 export const DEFS_FOR_TEST = DEFS;      // test/panel/export_all.test.js: a defined facet must be in the person's export once it is a panel facet
-// Facets a person can empty in one step (with a fresh passkey tap, src/index.js).
-export const ERASABLE_FACETS = ["journal"];
+// Facets a person can empty in one step (with a fresh passkey tap in the pod's own tab, src/index.js).
+export const ERASABLE_FACETS = Object.keys(PANEL_FACETS);      // every panel facet (BL#22532): journal, plans, health -- and any later one
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OP_SCHEMAS = Object.fromEntries(
   Object.keys(PANEL_FACETS).map((name) => [name, opSchema(DEFS[name])]),

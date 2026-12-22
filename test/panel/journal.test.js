@@ -3,6 +3,8 @@ import { env, runInDurableObject, runDurableObjectAlarm } from "cloudflare:test"
 import { describe, it, expect, beforeEach } from "vitest";
 import { call, setupPod, unlock, assertion, uuid, resetPod } from "./helpers.js";
 
+// the pod's own tab: crossOrigin false, no topOrigin (BL#22532: erase is top-strict)
+const TOP = { crossOrigin: false, topOrigin: undefined };
 const store = () => env.FACET_STORE.get(env.FACET_STORE.idFromName("journal"));
 
 beforeEach(async () => {
@@ -43,16 +45,16 @@ describe("journal", () => {
     expect((await tables()).every((n) => n > 0)).toBe(true);
     expect((await call("/panel/api/facet/journal/erase", { token, body: {} })).status).toBeGreaterThanOrEqual(400);
     expect((await tables())[0]).toBe(1);
-    const a = await assertion(auth, "/panel/api/facet/journal/erase/begin", {}, token);
+    const a = await assertion(auth, "/panel/api/facet/journal/erase/begin", TOP, token);
     const done = await call("/panel/api/facet/journal/erase", { token, body: { assertion: a } });
     expect(done.status, done.text).toBe(200);
     expect(await tables()).toEqual([0, 0, 0, 0]);
     expect((await call("/panel/api/facet/journal/erase", { token, body: { assertion: a } })).status).toBeGreaterThanOrEqual(400);
   });
 
-  it("no other facet can be emptied", async () => {
+  it("a facet that does not exist cannot be emptied (every real panel facet can, see erase_all.test.js)", async () => {
     const { token } = await ready();
-    for (const path of ["/panel/api/facet/health/erase/begin", "/panel/api/facet/health/erase"]) {
+    for (const path of ["/panel/api/facet/money/erase/begin", "/panel/api/facet/money/erase"]) {
       expect((await call(path, { token, body: {} })).status, path).toBe(404);
     }
   });
@@ -104,7 +106,7 @@ describe("journal: the undo copy", () => {
   it("delete all is written in the pod's own log, with no content, and leaves no alarm", async () => {
     const { auth, token } = await ready();
     await write(token, entry("first words"));
-    const a = await assertion(auth, "/panel/api/facet/journal/erase/begin", {}, token);
+    const a = await assertion(auth, "/panel/api/facet/journal/erase/begin", TOP, token);
     expect((await call("/panel/api/facet/journal/erase", { token, body: { assertion: a } })).status).toBe(200);
     expect(await alarmAt()).toBeNull();
     const rows = await runInDurableObject(env.POD_ROOT.get(env.POD_ROOT.idFromName("pod-root")), async (inst, state) => [...state.storage.sql.exec(`SELECT kind, detail FROM access_log WHERE kind = 'facet_erased';`)]);
