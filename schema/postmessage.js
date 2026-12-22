@@ -67,7 +67,7 @@ export const ChatIn = z.union([
   z.strictObject({ type: z.literal("turn"), turn_id: TurnId(), payload: z.string().check(z.minLength(1), z.maxLength(45_000)), signature: z.string().check(z.minLength(1), z.maxLength(400)) }),
   z.strictObject({ type: z.literal("rules"), file: z.string().check(z.minLength(1), z.maxLength(300_000)) }),
   z.strictObject({ type: z.literal("lock") }),
-  z.strictObject({ type: z.literal("say"), text: z.string().check(z.minLength(1), z.maxLength(SAY_MAX)) }),
+  z.strictObject({ type: z.literal("say"), text: z.string().check(z.minLength(1), z.maxLength(SAY_MAX)), id: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,64}$/))) }),
 ]);
 // The chat frame -> BasalMind's page. Each one is caused by the person's own tap in the frame.
 //   submit    : Send in the pod's box. The person's own words, a fresh nonce the pod registered with itself, and the hash of the bundle the pod holds.

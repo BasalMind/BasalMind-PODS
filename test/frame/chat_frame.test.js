@@ -163,6 +163,26 @@ describe("BasalMind's own reply (say)", () => {
     expect($("chat-box").disabled).toBe(false);
     expect(calls.length).toBe(before);      // no request of any kind carried it
   });
+  it("with an id: dropped once the pod's log holds a BasalMind row with that id, never drawn twice", async () => {
+    await unlockIt();
+    dom.fromPage({ type: "say", id: "turn-00000007-a1", text: "Live line from BasalMind" });
+    await tick();
+    expect(words().split("Live line from BasalMind").length - 1).toBe(1);
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: "ok", ai_line: null });
+    routes["/panel/api/chat/log"] = () => ({ turns: [{ seq: 5, role: "basalmind", id: "turn-00000007-a1", text: "Live line from BasalMind" }], held: null });
+    type("next");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    expect(words().split("Live line from BasalMind").length - 1).toBe(0);
+  });
+  it("refuses a say whose id is not a plain id", async () => {
+    await unlockIt();
+    dom.fromPage({ type: "say", id: "<b>x</b>", text: "nope" });
+    await tick();
+    expect(words()).not.toContain("nope");
+  });
   it("is drawn even when nobody is waiting, so an injected line is visible", async () => {
     await unlockIt();
     dom.fromPage({ type: "say", text: "Are you taking your medicine?" });
@@ -308,7 +328,7 @@ describe("report this answer", () => {
     expect($("report-question").text()).toBe("my question");
     expect($("report-answer").text()).toBe(SECRET);
     expect(out().length).toBe(before);
-    $("report-cancel").click();      // too soon: Report is off for this answer
+    $("report-cancel").click();
     expect(out().length).toBe(before);
     expect($("report-send")).toBeNull();
   });
@@ -323,6 +343,7 @@ describe("report this answer", () => {
     expect($("report-send").disabled).toBe(false);
     $("report-send").click();
     $("report-send")?.click();
+    await vi.advanceTimersByTimeAsync(10);
     const reports = out().filter((m) => m.type === "report");
     expect(reports.length).toBe(1);
     expect(reports[0]).toEqual({ type: "report", turn_id: "turn-00000001", question: "my question", answer: SECRET });
@@ -390,37 +411,85 @@ describe("report this answer", () => {
     }
     expect(send.size).toBe(9);
   });
-  it("a tap on anything in the panel that is not Send or Cancel turns Report off for that answer, with no retry", async () => {
+  const deadCell = () => dom.app.findAll((n) => n.attrs["data-cell"] != null).find((c) => !c.children.length);
+  const MISSED = "That tap missed the buttons, so nothing was sent.", CLOSED = "Report is closed for this answer and nothing was sent. You can report another answer.";
+  it("a tap on a dead cell closes the panel with a clear line, uses one opening, and nothing is sent", async () => {
     await answered();
+    const before = out().length;
     open().click();
-    dom.app.findAll((n) => n.attrs["data-cell"] != null).find((c) => !c.children.length).click();
+    deadCell().click();
     expect($("report-send")).toBeNull();
-    expect(words()).toContain("Report is off for this answer.");
-    expect(open()).toBeNull();
-    expect(out().filter((m) => m.type === "report").length).toBe(0);
+    expect(words()).toContain(MISSED);
+    expect(open()).not.toBeNull();      // one more opening is left
+    expect(out().length).toBe(before);
   });
-  it("a tap on the question text is also a miss", async () => {
+  it("taps on the question or answer words never count as a miss", async () => {
     await answered();
     open().click();
-    $("report-question").click();
-    expect(words()).toContain("Report is off for this answer.");
+    $("report-question").click(); $("report-answer").click(); $("report-line").click();
+    expect($("report-send")).not.toBeNull();
+    expect(words()).not.toContain(MISSED);
   });
-  it("Cancel inside the first two seconds turns Report off for that answer; after two seconds it only closes", async () => {
+  it("Cancel is always allowed, and after the second opening ends without Send Report is closed for that answer", async () => {
     await answered();
-    vi.useFakeTimers();
     open().click();
-    await vi.advanceTimersByTimeAsync(500);
     $("report-cancel").click();
-    expect(words()).toContain("Report is off for this answer.");
-    vi.useRealTimers();
-    await boot();
-    await answered();
-    vi.useFakeTimers();
-    open().click();
-    await vi.advanceTimersByTimeAsync(2100);
-    $("report-cancel").click();
-    expect(words()).not.toContain("Report is off");
     expect(open()).not.toBeNull();
+    expect(words()).not.toContain(CLOSED);
+    open().click();
+    deadCell().click();
+    expect(words()).toContain(CLOSED);
+    expect(open()).toBeNull();
+  });
+  it("Send needs a real tap: a click the page's script made (isTrusted false) is ignored", async () => {
+    await answered();
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(1100);
+    const before = out().length;
+    $("report-send").fire("click", { isTrusted: false });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(out().length).toBe(before);
+    $("report-send").fire("click", { isTrusted: true });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(out().filter((m) => m.type === "report").length).toBe(1);
+  });
+  it("Send and Cancel carry plain labels for a screen reader", async () => {
+    await answered();
+    open().click();
+    expect($("report-send").attrs["aria-label"]).toMatch(/BasalMind/);
+    expect($("report-cancel").attrs["aria-label"]).toMatch(/Cancel/);
+  });
+  it("v2: Send is re-checked at click time: moved or covered since the hold means the click is ignored, with no lockout", async () => {
+    await boot({ v2: true });
+    await answered();
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(1200);
+    expect($("report-send").disabled).toBe(false);
+    const before = out().length;
+    dom.ioState.vis = false;      // moved or covered after the hold, without the observer announcing a change
+    $("report-send").click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(out().length).toBe(before);
+    expect($("report-send")).not.toBeNull();      // still open: no lockout
+    dom.ioState.vis = true;
+    dom.setSeen(true, true);      // the observer announces it again: the hold starts over
+    await vi.advanceTimersByTimeAsync(1200);
+    $("report-send").click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(out().filter((m) => m.type === "report").length).toBe(1);
+  });
+  it("a resize turns Send off and starts the hold again", async () => {
+    await answered();
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(1200);
+    expect($("report-send").disabled).toBe(false);
+    dom.resize();
+    expect($("report-send").disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect($("report-send").disabled).toBe(false);
   });
   it("opens centred (scrolled to the middle) and not pinned to the end", async () => {
     await answered();

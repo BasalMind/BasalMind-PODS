@@ -34,14 +34,16 @@ export function installDom({ appOrigin, v2 = false }) {
   globalThis.document = { visibilityState: "visible", addEventListener: (t, f) => { (docListeners[t] ||= []).push(f); }, body, getElementById: (id) => (id === "app" ? app : body.byId(id)), createElement: (t) => new FakeEl(t) };
   globalThis.navigator = { credentials: { get: async () => { throw Object.assign(new Error("none"), { name: "NotAllowedError" }); } } };
   const observers = [];
+  const state = { seen: true, vis: true, respond: true };
   if (v2) {
     globalThis.IntersectionObserverEntry = class { get isVisible() { return true; } };
-    globalThis.IntersectionObserver = class { constructor(cb, opts) { this.cb = cb; this.opts = opts; observers.push(this); } observe() {} };
+    globalThis.IntersectionObserver = class { constructor(cb, opts) { this.cb = cb; this.opts = opts; observers.push(this); } observe() { Promise.resolve().then(() => { if (state.respond) this.cb([{ isIntersecting: state.seen, isVisible: state.vis }]); }); } unobserve() {} };
   } else { delete globalThis.IntersectionObserverEntry; delete globalThis.IntersectionObserver; }
   return {
     observers,
     // what IntersectionObserver v2 reports for the frame: on screen and (v2) truly visible
-    setSeen: (isIntersecting, isVisible = isIntersecting) => { for (const o of observers) o.cb([{ isIntersecting, isVisible }]); },
+    setSeen: (isIntersecting, isVisible = isIntersecting) => { state.seen = isIntersecting; state.vis = isVisible; for (const o of observers) o.cb([{ isIntersecting, isVisible }]); },
+    ioState: state, resize: () => { for (const f of winListeners.resize || []) f(); },
     app, body, posted,
     setVisible: (v) => { globalThis.document.visibilityState = v ? "visible" : "hidden"; for (const f of docListeners.visibilitychange || []) f(); },
     // A message from BasalMind's page.

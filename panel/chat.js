@@ -62,11 +62,13 @@ const nonce = () => toB64u(crypto.getRandomValues(new Uint8Array(16)));      // 
 
 const app = document.getElementById("app");
 let inView = true;      // the frame is on screen (IntersectionObserver where there is one)
+let freshView = null;
 const chat = makeChat({
   el, btn, send, api, render: () => render(), nonce,
   unlocked: () => token !== null,
   abort: () => { for (const c of [...inflight]) c.abort(); },
   visible: () => document.visibilityState !== "hidden" && inView,
+  fresh: () => (freshView ? freshView() : Promise.resolve(document.visibilityState !== "hidden" && inView)),
   rand: () => crypto.getRandomValues(new Uint8Array(1))[0],
   isLost: (e) => e instanceof ApiError && e.status === 401,
 });
@@ -84,16 +86,23 @@ async function submitBox() {
 }
 
 document.addEventListener("visibilitychange", () => chat.visibilityChanged());
+window.addEventListener("resize", () => chat.visibilityChanged());      // a resized frame starts the Report hold again
 // IntersectionObserver v2 where supported (trackVisibility): "visible" then also means not covered, not transparent, not filtered. Elsewhere plain intersection is all there is.
 if (typeof IntersectionObserver === "function") {
   const v2 = typeof IntersectionObserverEntry === "function" && "isVisible" in IntersectionObserverEntry.prototype;
   if (v2) inView = false;      // not shown until the observer says so
   const opts = v2 ? { threshold: [0.5], trackVisibility: true, delay: 100 } : { threshold: [0.5] };
-  new IntersectionObserver((entries) => {
+  let waiters = [];
+  const io = new IntersectionObserver((entries) => {
     const e = entries[entries.length - 1];
     const next = !!e && e.isIntersecting && (!v2 || e.isVisible === true);
+    const w = waiters; waiters = [];
+    for (const f of w) f(next);
     if (next !== inView) { inView = next; chat.visibilityChanged(); }
-  }, opts).observe(app);
+  }, opts);
+  io.observe(app);
+  // At click time: ask the observer again (a fresh first entry arrives after a re-observe) and require it to say truly visible. Without v2 there is nothing more to ask.
+  if (v2) freshView = () => new Promise((res) => { waiters.push(res); io.unobserve(app); io.observe(app); setTimeout(() => res(false), 1500); });
 }
 const shell = el("div", { class: "chat-frame" });
 const threadHost = el("div", { class: "thread-host" });

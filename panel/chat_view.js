@@ -16,7 +16,7 @@ const SHAPES = {
   turn: (d) => typeof d.turn_id === "string" && TURN_RE.test(d.turn_id) && isStr(d.payload, 1, 45_000) && isStr(d.signature, 1, 400) && ["type", "turn_id", "payload", "signature"],
   rules: (d) => isStr(d.file, 1, 300_000) && ["type", "file"],
   lock: () => ["type"],
-  say: (d) => isStr(d.text, 1, SAY_MAX) && ["type", "text"],
+  say: (d) => isStr(d.text, 1, SAY_MAX) && (d.id === undefined || (typeof d.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.id))) && ["type", "text", ...(d.id === undefined ? [] : ["id"])],
 };
 
 export function parseIn(d) {
@@ -46,7 +46,11 @@ export function makeChat(d) {
     const r = await d.api("/panel/api/chat/log", { method: "GET", auth: true });
     if (g !== gen) return false;
     held = r.held;
-    if (reseed) { items = seed(r.turns); loaded = true; loadFailed = false; }
+    if (reseed) { items = seed(r.turns); loaded = true; loadFailed = false; } else {
+      // BasalMind's own reply is kept in the log once the next signed turn carries it: the live copy is then dropped so it is not drawn twice
+      const logged = new Set((Array.isArray(r.turns) ? r.turns : []).filter((t) => t && t.role === "basalmind" && typeof t.id === "string").map((t) => t.id));
+      if (logged.size) items = items.filter((it) => !(it.sayId && logged.has(it.sayId)));
+    }
     return true;
   }
   async function open() {
@@ -140,7 +144,7 @@ export function makeChat(d) {
   // One reply of BasalMind's own. Drawn labelled BASALMIND, kept only on screen.
   function say(m) {
     if (!running && waiting) endWait();      // a line of BasalMind's never stops a turn that is running, and never reopens the box under it
-    push({ who: "basalmind", text: m.text });
+    push({ who: "basalmind", text: m.text, ...(m.id ? { sayId: m.id } : {}) });
     d.render();
   }
   async function rules(m) {
@@ -190,15 +194,16 @@ export function makeChat(d) {
     const who = it.who === "me" ? "Me" : it.who === "basalmind" ? "BasalMind" : "Your Cloudflare AI";
     const reportable = it.who === "ai" && it.turn_id && it.question && it.text.length <= REPORT_ANSWER_MAX && it.question.length <= TEXT_MAX;
     return el("div", { class: "turn turn-" + it.who, role: it.help ? "alert" : null }, el("span", { class: "who", text: who }), el("p", { class: "turn-text", text: it.text }),
-      reportable && it.reportOff ? el("p", { class: "chat-note", text: "Report is off for this answer." })
-        : reportable && reporting !== it ? btn("Report this answer", () => { openReport(it); d.render(); }, "link", { class: "link report-open" }) : null);
+      reportable && it.reportNote && reporting !== it ? el("p", { class: "chat-note", text: it.reportNote }) : null,
+      reportable && it.reportOff ? null : reportable && reporting !== it ? btn("Report this answer", () => { openReport(it); d.render(); }, "link", { class: "link report-open" }) : null);
   };
   // What a report would send, shown in full first. Only Send posts anything. Clickjacking hardening (Jonah 12-22; the residual risk is in FRAME-CONTRACT.md):
   //  - Send stays off until the frame has been truly visible (IntersectionObserver v2 where there is one) for REPORT_HOLD_MS; the hold starts again on any change of that.
   //  - Send sits in one of nine cells of a 3x3 grid chosen with crypto.getRandomValues per opening, Cancel in another; the other seven cells are dead.
   //  - A MISS LOCKOUT: a tap on anything in the panel that is not Send or Cancel, or a Cancel inside the first two seconds, turns Report off for that answer. No retry loop.
   //  - The panel opens centred in the thread and at a random small vertical offset, never pinned to the scroll end.
-  const REPORT_HOLD_MS = 1000, REPORT_CANCEL_MIN_MS = 2000, GRID = 9;
+  const REPORT_HOLD_MS = 1000, GRID = 9, REPORT_OPENINGS = 2;
+  const REPORT_MISSED = "That tap missed the buttons, so nothing was sent.", REPORT_CLOSED = "Report is closed for this answer and nothing was sent. You can report another answer.";
   const now = d.now || (() => Date.now());
   let openedAt = 0, needCentre = false, offset = 0, sendCell = 0, cancelCell = 1;
   function stopReportTimer() { if (reportTimer) { clearTimer(reportTimer); reportTimer = null; } }
@@ -210,7 +215,9 @@ export function makeChat(d) {
     reportTimer = setTimer(() => { reportTimer = null; if (g === gen && reporting && d.visible()) { reportReady = true; d.render(); } }, REPORT_HOLD_MS);
   }
   function openReport(it) {
-    if (it.reportOff) return;
+    if (it.reportOff || (it.reportOpens || 0) >= REPORT_OPENINGS) return;
+    it.reportOpens = (it.reportOpens || 0) + 1;      // a miss, a Cancel and a Send all use up an opening
+    it.reportNote = null;
     reporting = it;
     sendCell = d.rand() % GRID;
     cancelCell = (sendCell + 1 + (d.rand() % (GRID - 1))) % GRID;
@@ -220,11 +227,17 @@ export function makeChat(d) {
     startReportTimer();
   }
   function closeReport() { reporting = null; reportReady = false; stopReportTimer(); }
-  function lockOut() { if (reporting) reporting.reportOff = true; closeReport(); d.render(); }
-  function cancelReport() { if (now() - openedAt < REPORT_CANCEL_MIN_MS) lockOut(); else { closeReport(); d.render(); } }
+  // At most two openings per answer. Cancel is always allowed; a tap on a dead cell closes the panel with a line saying so. After the second opening ends without Send, Report is closed for that answer.
+  function endOpening(note) {
+    const it = reporting;
+    closeReport();
+    if (it) { it.reportNote = (it.reportOpens || 0) >= REPORT_OPENINGS ? REPORT_CLOSED : note; if ((it.reportOpens || 0) >= REPORT_OPENINGS) it.reportOff = true; }
+    d.render();
+  }
+  function cancelReport() { endOpening(null); }
   const reportPanel = () => {
-    const send = btn("Send", () => sendReport(), "primary", { id: "report-send", disabled: !reportReady });
-    const cancel = btn("Cancel", () => cancelReport(), "link", { id: "report-cancel" });
+    const send = btn("Send", (ev) => sendReport(ev), "primary", { id: "report-send", disabled: !reportReady, "aria-label": "Send this answer and your question to BasalMind" });
+    const cancel = btn("Cancel", () => cancelReport(), "link", { id: "report-cancel", "aria-label": "Cancel, send nothing" });
     const cells = [];
     for (let i = 0; i < GRID; i++) cells.push(el("div", { class: "report-cell", "data-cell": String(i) }, i === sendCell ? send : i === cancelCell ? cancel : null));
     const panel = el("div", { class: "turn turn-note report", role: "group", "aria-label": "Report this answer", "data-place": String(sendCell) },
@@ -233,13 +246,16 @@ export function makeChat(d) {
       el("span", { class: "who", text: "The answer" }), el("p", { class: "turn-text", id: "report-answer", text: reporting.text }),
       el("div", { class: "report-grid" }, ...cells));
     if (panel.style) panel.style.marginTop = offset + "px";      // CSSOM, not a style attribute (CSP)
-    // any tap that is not on Send or Cancel is a miss
-    panel.addEventListener("click", (ev) => { const id = ev && ev.target && ev.target.id; if (id !== "report-send" && id !== "report-cancel") lockOut(); });
+    // only a tap on a dead cell is a miss: taps on the words, text selection and the buttons themselves never are
+    panel.addEventListener("click", (ev) => { const t = ev && ev.target; if (t && t.className === "report-cell" && !(t.children && t.children.length)) endOpening(REPORT_MISSED); });
     return panel;
   };
-  function sendReport() {
+  async function sendReport(ev) {
     const it = reporting;
-    if (!it || !reportReady || !d.unlocked()) return;
+    if (!it || !reportReady || !d.unlocked() || (ev && ev.isTrusted === false)) return;      // a script-made click is not a tap
+    // the frame must be truly visible NOW (IntersectionObserver v2 re-read at click time), not just when the hold ran: a click while it is moved or covered is ignored, no lockout
+    if (d.fresh && !(await d.fresh())) return;
+    if (reporting !== it || !reportReady) return;
     closeReport();
     d.send({ type: "report", turn_id: it.turn_id, question: it.question, answer: it.text });
     push({ who: "note", text: "Sending to BasalMind." });

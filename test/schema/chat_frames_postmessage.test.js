@@ -17,7 +17,9 @@ describe("the closed unions", () => {
     expect(types(ChatIn)).toEqual(["lock", "rules", "say", "turn"]);
     for (const bad of [{ type: "clear" }, { type: "style", css: "x" }, { type: "show", facet: "journal" }, { type: "say", who: "me", text: "x" }, { type: "say", text: "" }, { type: "say", text: "x".repeat(SAY_MAX + 1) }]) expect(ChatIn.safeParse(bad).success).toBe(false);
     expect(ChatIn.safeParse({ type: "say", text: "hi" }).success).toBe(true);
-    expect(keys(ChatIn)).toEqual({ turn: ["payload", "signature", "turn_id"], rules: ["file"], lock: [], say: ["text"] });
+    expect(ChatIn.safeParse({ type: "say", id: "turn-00000001-a1", text: "hi" }).success).toBe(true);
+    expect(ChatIn.safeParse({ type: "say", id: "a b", text: "hi" }).success).toBe(false);
+    expect(keys(ChatIn)).toEqual({ turn: ["payload", "signature", "turn_id"], rules: ["file"], lock: [], say: ["id", "text"] });
   });
   it("out of the frame: submit, fallback, open_pod_tab only. No done, no ready, no state, no height, no error.", () => {
     expect(types(ChatFrameOut)).toEqual(["fallback", "open_pod_tab", "report", "submit"]);
