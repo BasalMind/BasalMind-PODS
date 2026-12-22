@@ -14,9 +14,9 @@ const all = (n) => [n, ...(n.kids || []).flatMap(all)];
 const byId = (n, id) => all(n).find((x) => x.attrs && x.attrs.id === id);
 const words = (n) => all(n).map((x) => x.textContent || "").join(" ");
 
-function screen(readMode, items) {
+function screen(readMode, items, extra = {}) {
   const writes = [];
-  const d = { el, framed: true, tabs: () => null, footer: () => null, receipt: () => null, render() {}, items: () => items, readMode,
+  const d = { ...extra, el, framed: true, tabs: () => null, footer: () => null, receipt: () => null, render() {}, items: () => items, readMode,
     btn: (text, onclick, cls, attrs) => el("button", { text, onclick, ...attrs }), write: async (ops) => { writes.push(ops); return null; }, remove: async () => true, send() {} };
   return { plans: makePlans(d), writes };
 }
@@ -82,5 +82,21 @@ describe("journal form save body (panel.js doSave, R1 N-tests)", () => {
   it("both flags set on a new entry go with the add; the mode it was drawn for goes too (a stale one gets 409 mode_changed from the pod)", () => {
     expect(formSaveBody({ add: true, list: "entries", id: "a", value, stored: {}, now: { ai_may_read: true, ai_off_limits: true }, mode: "marked_only" }))
       .toEqual({ mode: "marked_only", ops: [{ op: "add", list: "entries", id: "a", value: { ...value, ai_may_read: true, ai_off_limits: true } }] });
+  });
+});
+
+describe("the read-mode choice on the plans screen (follow-up 1 on #32)", () => {
+  it("in 'mixed' the plans screen offers the choice; narrowing in the frame, widening via the pod's own tab", () => {
+    const asked = [];
+    const { plans } = screen({ mode: "mixed", loaded: true }, [], { readModeChange: (m) => asked.push(m), openPodTab: () => asked.push("tab") });
+    const v = plans.view("alcohol");
+    expect(byId(v, "save").disabled).toBe(true);
+    byId(v, "read-mode-marked_only").attrs.onclick();
+    byId(v, "read-mode-open-tab").attrs.onclick();
+    expect(asked).toEqual(["marked_only", "tab"]);
+  });
+  it("in a settled mode the plans screen shows no choice (it lives on the journal list)", () => {
+    const { plans } = screen({ mode: "marked_only", loaded: true }, []);
+    expect(byId(plans.view("alcohol"), "read-mode")).toBeFalsy();
   });
 });

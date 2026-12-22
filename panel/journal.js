@@ -119,6 +119,29 @@ export function both(a, b) {
   return harm && urgent ? "self_harm_emergency" : urgent ? "emergency" : harm ? "self_harm" : null;
 }
 
+// What Your Cloudflare AI may read; a change needs a fresh passkey tap in the pod (src/ai_read_mode.js). Shown where the pod has an AI (`withAi`),
+// and ALWAYS when journal and plans disagree ("mixed"): every save names the mode, so the person must be able to choose (R1 N5 / follow-up 1).
+export function readModeRow(d, withAi) {
+  const { el, btn } = d;
+  const r = d.readMode;
+  if (!r || !(withAi || (r.loaded && r.mode === "mixed"))) return null;
+  if (!r.loaded) return el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", role: r.failed ? "alert" : "status", text: r.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
+    r.failed ? btn("Try again", d.readModeLoad, "link", { id: "read-mode-retry" }) : null);
+  const choices = r.mode === "mixed" ? ["marked_only", "all_but_off_limits"] : [r.mode === "all_but_off_limits" ? "marked_only" : "all_but_off_limits"];
+  const row = el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", text: READ_MODE_TITLE + ": " + READ_MODE_TEXT[r.mode] }));
+  for (const to of choices) {
+    if (to === "all_but_off_limits" && d.framed) {      // wider: only in the pod's own tab
+      row.append(el("span", { class: "journal-note", text: READ_MODE_WIDEN_TOP }), btn(READ_MODE_OPEN_TAB, () => d.openPodTab(), "link", { id: "read-mode-open-tab" }));      // no allow-popups: the page opens the pod's
+      continue;
+    }
+    const b = btn(to === "marked_only" ? READ_MODE_CHANGE.all_but_off_limits : READ_MODE_CHANGE.marked_only, () => d.readModeChange(to), "link", { id: "read-mode-" + to });
+    b.disabled = !!r.busy;
+    row.append(b);
+  }
+  if (r.error) row.append(el("span", { class: "journal-note", role: "alert", text: READ_MODE_FAILED }));
+  return row;
+}
+
 export function makeJournal(d) {
   const { el, btn } = d;
   let built = null;
@@ -152,28 +175,6 @@ export function makeJournal(d) {
     if (d.readMode && d.readMode.mode === "marked_only" && it.ai_may_read) return el("span", { class: "journal-mark", title: "Your Cloudflare AI may read this entry", "aria-label": "Your Cloudflare AI may read this entry", text: MARK_SHORT });
     return null;
   }
-
-  // What the person's own AI may read; a change needs a fresh passkey tap in the pod (src/ai_read_mode.js). Only where the pod has an AI at all.
-  function readModeRow() {
-    const r = d.readMode, s = d.smart;
-    if (!r || !s || !s.available) return null;
-    if (!r.loaded) return el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", role: r.failed ? "alert" : "status", text: r.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
-      r.failed ? btn("Try again", d.readModeLoad, "link", { id: "read-mode-retry" }) : null);
-    const choices = r.mode === "mixed" ? ["marked_only", "all_but_off_limits"] : [r.mode === "all_but_off_limits" ? "marked_only" : "all_but_off_limits"];
-    const row = el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", text: READ_MODE_TITLE + ": " + READ_MODE_TEXT[r.mode] }));
-    for (const to of choices) {
-      if (to === "all_but_off_limits" && d.framed) {      // wider: only in the pod's own tab
-        row.append(el("span", { class: "journal-note", text: READ_MODE_WIDEN_TOP }), btn(READ_MODE_OPEN_TAB, () => d.openPodTab(), "link", { id: "read-mode-open-tab" }));      // no allow-popups: the page opens the pod's own tab
-        continue;
-      }
-      const b = btn(to === "marked_only" ? READ_MODE_CHANGE.all_but_off_limits : READ_MODE_CHANGE.marked_only, () => d.readModeChange(to), "link", { id: "read-mode-" + to });
-      b.disabled = !!r.busy;
-      row.append(b);
-    }
-    if (r.error) row.append(el("span", { class: "journal-note", role: "alert", text: READ_MODE_FAILED }));
-    return row;
-  }
-
 
   function entryEl(it) {
     const open = opened.has(it.id);
@@ -286,7 +287,7 @@ export function makeJournal(d) {
     return el("div", { class: "panel journal" },
       el("div", { class: "journal-bar" }, btn("Write an entry", d.add, "primary", { id: "add" }), info, d.footer()),
       notes, d.receipt(),
-      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search), smartRow(), readModeRow(),
+      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search), smartRow(), readModeRow(d, !!(d.smart && d.smart.available)),
       el("div", { class: "journal-scroll" }, list, more, tools),
       foot);
   }
