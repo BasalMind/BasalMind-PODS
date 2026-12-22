@@ -163,6 +163,8 @@ function dropToken() {
   const was = token !== null;
   exportDone();      // a ready-but-unsaved export file is released on lock (R2)
   X.error = "";
+  E.asking = false;      // an open "delete all?" question does not survive a lock
+  E.error = "";
   journal.reset();
   plans.reset();
   smartReset();
@@ -346,6 +348,40 @@ function tabsEl() {
   return t;
 }
 
+// ---------- delete all of a facet (plans, health; the journal has its own in journal.js) -- BL#22532 ----------
+// A fresh passkey tap bound to purpose "erase", ONLY in the pod's own tab (a tap in BasalMind's frame, or one with no crossOrigin field, is refused by the pod). In the frame the person is sent to the pod's tab.
+const E = { asking: false, error: "" };
+const ERASE_COPY = {
+  names: { plans: "plans", health: "health notes", journal: "journal entries" },
+  button: (f) => "Delete all my " + (ERASE_COPY.names[f] || "entries"),
+  ask: (f) => "Delete all your " + (ERASE_COPY.names[f] || "entries") + "? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days. Your settings (for example what your Cloudflare AI may read) are kept.",
+  yes: "Delete all",
+  no: "Keep them",
+  fail: "Nothing was deleted. Try again.",
+  unsure: "We could not confirm it was deleted. Look at your list, then try again.",
+  open_tab: "To delete everything here, open your pod in its own tab.",
+  open_btn: "Open my pod",
+};
+async function doEraseFacet() {
+  E.error = "";
+  try {
+    await eraseAll();
+    E.asking = false;
+  } catch (e) {
+    E.error = e && e.unconfirmed ? ERASE_COPY.unsure : ERASE_COPY.fail;
+  }
+  render();
+}
+function eraseBlock() {
+  if (S.facet === "journal" || !ERASE_COPY.names[S.facet]) return [];      // the journal's own Delete all lives in its list
+  if (FRAMED) return [el("span", { class: "note", text: ERASE_COPY.open_tab }), btn(ERASE_COPY.open_btn, () => send({ type: "open_pod_tab", facet: S.facet }), "link", { id: "erase-open-tab" })];
+  if (!E.asking) return [btn(ERASE_COPY.button(S.facet), () => { E.asking = true; E.error = ""; render(); }, "link", { id: "erase" })];
+  return [
+    el("p", { class: "note", id: "erase-ask", text: ERASE_COPY.ask(S.facet) }),
+    el("span", { class: "row" }, btn(ERASE_COPY.yes, doEraseFacet, "danger", { id: "erase-yes" }), btn(ERASE_COPY.no, () => { E.asking = false; E.error = ""; render(); }, "", { id: "erase-no" })),
+  ];
+}
+
 function footerEl() {
   return el(
     "div",
@@ -356,6 +392,8 @@ function footerEl() {
     FRAMED ? null : btn(X.busy ? EXPORT_COPY.busy : EXPORT_COPY.button, doExport, "link", { id: "download-all", disabled: X.busy }),
     FRAMED ? null : el("span", { class: "note", text: EXPORT_COPY.undo_note }),
     !FRAMED && X.error ? el("span", { class: "error", role: "alert", id: "export-error", text: X.error }) : null,
+    ...eraseBlock(),
+    !FRAMED && E.error ? el("span", { class: "error", role: "alert", id: "erase-error", text: E.error }) : null,
     !FRAMED && X.url ? el("span", { class: "row", id: "export-ready" }, el("span", { text: EXPORT_COPY.ready }), el("a", { id: "export-save", class: "link", href: X.url, download: "my-pod-data.jsonl", text: EXPORT_COPY.save, onclick: () => setTimeout(exportDone, 60000) })) : null
   );
 }
@@ -846,7 +884,7 @@ async function eraseAll() {
     // no clear answer: look before saying anything
     let left;
     try {
-      left = (await api("/panel/api/facet/" + S.facet, { method: "GET", auth: true })).lists.entries;
+      left = Object.values((await api("/panel/api/facet/" + S.facet, { method: "GET", auth: true })).lists).flat();      // any list of the facet
     } catch (again) {
       throw Object.assign(new Error("unconfirmed"), { unconfirmed: true });
     }

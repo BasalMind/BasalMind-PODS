@@ -277,10 +277,11 @@ export function makeJournal(d) {
       : el("div", { class: "row" },
           d.framed ? null : btn("Download my journal (text)", () => download(exportText(d.items()), "text/plain", "my-journal.txt"), "link", { id: "download" }),
           d.framed ? null : btn("Download my journal (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
-          btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
+          d.framed ? btn("Delete all (open my pod)", () => d.openPodTab(), "link", { id: "erase-open-tab" })      // BL#22532: deleting needs the pod's own tab
+            : btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
     const notes = el("div", { class: "journal-about" },
       el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: d.smart && d.smart.on ? NOTE_SEARCH_SMART : NOTE_SEARCH }),
-      d.framed ? el("p", { class: "journal-note", text: "To download your entries, open your pod in its own tab." }) : null);
+      d.framed ? el("p", { class: "journal-note", text: "To download or delete your entries, open your pod in its own tab." }) : null);
     notes.hidden = !about;
     const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this journal", title: "About this journal", "aria-expanded": about ? "true" : "false",
       onclick: () => { about = !about; notes.hidden = !about; info.setAttribute("aria-expanded", about ? "true" : "false"); } }, el("span", { class: "i-info", "aria-hidden": "true", text: "i" }));

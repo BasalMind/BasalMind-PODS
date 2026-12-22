@@ -497,7 +497,7 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
   }
 
   async function confirmErase(s, assertion) {
-    await verifyPasskeyAssertion(assertion, "erase", "frame", s.credentialId);
+    await verifyPasskeyAssertion(assertion, "erase", "top-strict", s.credentialId);      // BL#22532: only the pod's own tab can delete (crossOrigin present AND false); a clickjacked delete is worse than a clickjacked read
   }
 
   // Download all my data (pod-export-1): a fresh passkey tap even while unlocked, and ONLY in the pod's own top-level tab (not BasalMind's frame: a page there could lay something over the tap).

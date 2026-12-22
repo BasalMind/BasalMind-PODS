@@ -177,8 +177,8 @@ describe("download all my data", () => {
   it("erase still empties the journal, and a download after it carries no entry (the devices stay)", async () => {
     const p = await ready();
     await p.entry("To be erased", { ai_may_read: true });
-    await p.plan("alcohol", "A plan stays: only the journal is erasable here");
-    const a = await p.tap("/panel/api/facet/journal/erase/begin", false);
+    await p.plan("alcohol", "A plan stays: only the journal was erased");
+    const a = await p.tap("/panel/api/facet/journal/erase/begin", true);      // BL#22532: erase needs the pod's own tab
     expect((await call("/panel/api/facet/journal/erase", { token: p.token, body: { assertion: a } })).status).toBe(200);
     const r = await p.download();
     expect(rowsOf(r.text, "journal/journal_entries")).toEqual([]);
