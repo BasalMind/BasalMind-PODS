@@ -51,3 +51,29 @@ export const PanelIn = z.union([
   z.strictObject({ type: z.literal("lock") }),
   z.strictObject({ type: z.literal("smart_search_ok"), nonce: z.uuid(), version: z.string().check(z.regex(/^[A-Za-z0-9._-]{1,40}$/)) }),
 ]);
+
+// ---- Seamless own-AI chat (FRAME-CONTRACT.md v1, L-a). Two pod frames in BasalMind's chat thread: the ENGINE strip (/chat) and one BUBBLE (/chat/bubble#t=<turn_id>) per own-AI
+// reply. NO message below has a text field: reply words never reach BasalMind's page. Only an opaque turn_id crosses. A test pins the exact members of each union.
+const TurnId = () => z.string().check(z.regex(/^[A-Za-z0-9_-]{8,64}$/));
+const Held = () => z.nullable(z.string().check(z.regex(/^[0-9a-f]{64}$/)));
+// The only heights a frame may announce. ENGINE: 32 = unlocked (Clear chat / Lock), 56 = the lock line. BUBBLE: the smallest step that fits (above 440 the bubble scrolls inside).
+export const ENGINE_HEIGHTS = [32, 56];
+export const BUBBLE_HEIGHTS = [56, 88, 120, 152, 184, 248, 312, 440];
+
+// BasalMind's page -> the engine frame (the page's signed hand-off, the signed rule file, sign-out). There is no "clear": nothing the page sends can change or delete pod state.
+export const ChatIn = z.union([
+  z.strictObject({ type: z.literal("turn"), turn_id: TurnId(), payload: z.string().check(z.minLength(1), z.maxLength(45_000)), signature: z.string().check(z.minLength(1), z.maxLength(400)) }),
+  z.strictObject({ type: z.literal("rules"), file: z.string().check(z.minLength(1), z.maxLength(300_000)) }),
+  z.strictObject({ type: z.literal("lock") }),
+]);
+// The engine frame -> BasalMind's page.
+export const ChatEngineOut = z.union([
+  z.strictObject({ type: z.literal("ready"), held: Held() }),
+  z.strictObject({ type: z.literal("state"), state: z.enum(["locked", "unlocked"]) }),
+  z.strictObject({ type: z.literal("done"), turn_id: TurnId(), answered: z.boolean(), need_bundle: z.boolean(), held: Held() }),
+  z.strictObject({ type: z.literal("height"), px: z.union(ENGINE_HEIGHTS.map((h) => z.literal(h))) }),
+]);
+// A bubble frame -> BasalMind's page. Steps, not pixels: the page learns only the rough length of the reply.
+export const ChatBubbleOut = z.union([
+  z.strictObject({ type: z.literal("bubble_height"), turn_id: TurnId(), px: z.union(BUBBLE_HEIGHTS.map((h) => z.literal(h))) }),
+]);

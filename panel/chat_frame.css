@@ -1,0 +1,57 @@
+/* The own-AI chat frames (the /chat strip and the /chat/bubble frames). FIXED values copied from BasalMind's chat thread (BasalTribe tokens.css + home.astro .chat-turn,
+   .chat-turn--basal, .chat-speaker, 2026-12-22): there is no runtime theme channel, because a style message from BasalMind's page would be a way in. If BasalMind restyles its
+   chat later, a claimed pod keeps this look. color-scheme stays "normal" on purpose: a frame whose scheme differs from its page gets an opaque background. */
+:root {
+  --text: #ede0cc;
+  --secondary: #c0a87a;
+  --ghost: #887858;
+  --surface: #252018;
+  --line: rgba(196, 154, 60, 0.08);
+  --accent: #c49a3c;
+  --on-accent: #1a1305;
+  --error: #d4734a;
+  --r-btn: 8px;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --text: #2b1f12;
+    --secondary: #54412a;
+    --ghost: #806740;
+    --surface: #fffdf9;
+    --line: rgba(125, 89, 22, 0.13);
+    --accent: #9a701f;
+    --on-accent: #120c03;
+    --error: #b0532a;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; color: var(--secondary); font-family: var(--sans); font-size: 16px; line-height: 1.5; }
+body.bubble { overflow-y: auto; }
+body.strip-page { overflow: hidden; height: 100%; }
+#app { min-width: 200px; }
+body.strip-page #app { height: 100%; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 4px; }
+
+/* The strip (unlocked 32 px, lock line 56 px): one quiet line, like core's own-AI bar. */
+.strip { height: 100%; display: flex; align-items: center; flex-wrap: nowrap; gap: 0 0.75rem; overflow: hidden; font-size: 0.8125rem; line-height: 1.4; }
+.strip-ends { flex: none; display: inline-flex; align-items: center; gap: 0 0.5rem; }
+.strip-note { margin: 0; flex: 1 1 auto; min-width: 0; color: var(--secondary); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.strip-note.error { color: var(--error); }
+button.link { flex: none; min-height: 32px; padding: 0 0.25rem; border: none; background: none; font-size: 0.8125rem; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+button.link.danger { color: var(--error); }
+button.primary { flex: none; min-height: 40px; padding: 0 1rem; border-radius: var(--r-btn); border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 0.875rem; }
+button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* One reply bubble: core's .chat-turn.chat-turn--basal, filling its frame. */
+.bub { margin: 0; padding: 0.6rem 0.85rem; border-radius: 8px; font-size: 0.875rem; line-height: 1.5; color: var(--secondary); text-align: left; background: var(--surface); border: 1px solid var(--line); white-space: pre-wrap; }
+.bub-who { display: block; font-size: 0.6875rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ghost); margin-bottom: 0.2rem; }
+.bub p { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
+.bub p:last-child { margin-bottom: 0; }
+.dots { display: inline-flex; gap: 4px; align-items: center; height: 1.5em; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ghost); animation: pod-dot 1.2s infinite ease-in-out; }
+.dots i:nth-child(2) { animation-delay: 0.2s; }
+.dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes pod-dot { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: 0.6; } }

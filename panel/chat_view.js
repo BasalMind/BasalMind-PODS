@@ -1,14 +1,11 @@
-// Own-AI chat screen (the BasalMind iframe at /chat). BasalMind's page holds the box the person types in: each message goes to BasalMind first, which checks and signs it. The
-// page passes the signed turn in here, this pod answers it, and the conversation is shown only here.
-// Messages in (chat.js checks the origin and the exact shape): turn, rules, lock. Nothing else.
-// Messages out, never with words: ready {held}, done {turn_id, answered, need_bundle, held}, ask_basalmind, state, height. "answered: false" says only "BasalMind should answer
-// this one", never why: the reason could come from a marked entry.
-import { ALWAYS } from "./journal.js";
+// Own-AI chat ENGINE (the one-line strip at /chat, FRAME-CONTRACT.md). BasalMind's page holds the box the person types in and draws their message: each message goes to BasalMind
+// first, which checks and signs it. The page passes the signed turn in here, this pod answers it, and the reply is drawn ONLY by this pod's own bubble frames (/chat/bubble),
+// which get the words from here over chat_bus.js, never through BasalMind's page. This strip draws only the lock line, Clear chat and Lock.
+// Messages in (chat.js checks the origin and the exact shape): turn, rules, lock. Nothing else: nothing the page sends can change or delete pod state.
+// Messages out, never with words: ready {held}, done {turn_id, answered, need_bundle, held}, state, height. "answered: false" says only "BasalMind should answer
+// this one", never why: the reason could come from a marked entry. A turn that arrives while the pod is locked WAITS here for the unlock: BasalMind does not answer it meanwhile.
 
 export const TURN_TIMEOUT_MS = 40_000;      // longer than the pod's own limit for the model
-export const CRISIS_LINE = "If you are thinking about hurting yourself, call or text 988.";
-export const AI_NOTE = "This is your own AI, not a person. It can be wrong.";
-export const ASK_BASALMIND = "Ask BasalMind instead";
 const TURN_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const isStr = (v, min, max) => typeof v === "string" && v.length >= min && v.length <= max;
 const SHAPES = {
@@ -23,15 +20,15 @@ export function parseIn(d) {
   return keys && Object.keys(d).length === keys.length && keys.every((k) => Object.hasOwn(d, k)) ? d : null;
 }
 
-// d: { el, btn, render, send, api, isLost, footer }. api(path, opts) rejects on any failure; isLost(e) = the session is gone (the page is locked again already).
+// d: { el, btn, render, send, api, isLost, bus, unlocked }. api(path, opts) rejects on any failure; isLost(e) = the session is gone (the page is locked again already).
+// bus = chat_bus.js engineBus(); unlocked() = the pod holds a session token.
 export function makeChat(d) {
   const { el, btn } = d;
-  let turns = [], held = null, loaded = false, busy = false, clearing = false, notice = null, error = "";
+  let held = null, loaded = false, busy = false, clearing = false, error = "", pending = null;
 
   const post = (path, body, timeout) => d.api(path, { body, auth: true, ...(timeout ? { timeout } : {}) });
   async function load() {
     const r = await d.api("/panel/api/chat/log", { method: "GET", auth: true });
-    turns = r.turns;
     held = r.held;
     loaded = true;
   }
@@ -47,29 +44,44 @@ export function makeChat(d) {
       if (d.isLost(e)) return;
       error = "Your chat could not be opened. Try again.";
       d.render();
+      return;
     }
+    if (pending) { const m = pending; pending = null; await run(m); }      // the turn that waited for the unlock
   }
 
+  // A turn from the page. Locked (or the chat not open yet): it waits for the unlock, and the page is told nothing until then. One waits at a time; a second is BasalMind's.
   async function turn(m) {
-    if (!loaded || busy) return done(m.turn_id, false);      // one at a time; BasalMind answers the other
+    if (busy || pending) return done(m.turn_id, false);
+    if (!d.unlocked() || !loaded) {
+      pending = m;
+      d.bus.publish(m.turn_id, { state: "typing" });
+      d.render();
+      return;
+    }
+    return run(m);
+  }
+
+  async function run(m) {
     busy = true;
-    notice = null;
     error = "";
+    d.bus.publish(m.turn_id, { state: "typing" });
     d.render();
     let r = null;
     try {
       r = await post("/panel/api/chat/turn", { payload: m.payload, signature: m.signature }, TURN_TIMEOUT_MS);
-      if (r.status === "reply") await load();
+      if (r.status === "reply") await load().catch(() => {});      // refreshes the held hash only
     } catch (e) {
-      if (r && !d.isLost(e)) error = "Your AI answered, but the chat could not be shown. Try again.";      // it is saved in the pod: BasalMind must not answer it too
+      /* the pod could not answer: BasalMind will */
     }
     busy = false;
     const status = r ? r.status : "unavailable";
-    if (status === "reply" && r.ai_line) notice = { kind: "note", lines: [r.ai_line] };
-    if (status === "safety") notice = { kind: "help", lines: r.lines };
-    if (status === "blocked") notice = { kind: "note", lines: [r.line] };
+    let lines = null, help = false;
+    if (status === "reply" && typeof r.text === "string" && r.text) lines = [r.text, ...(r.ai_line ? [r.ai_line] : [])];
+    if (status === "safety" && Array.isArray(r.lines) && r.lines.length) { lines = r.lines; help = true; }
+    if (status === "blocked" && r.line) lines = [r.line];
+    if (lines) d.bus.publish(m.turn_id, { state: "text", lines, help });
     d.render();
-    done(m.turn_id, ["reply", "safety", "blocked"].includes(status), { need_bundle: status === "need_bundle" });
+    done(m.turn_id, !!lines, { need_bundle: status === "need_bundle" });
   }
 
   async function rules(m) {
@@ -84,8 +96,7 @@ export function makeChat(d) {
     clearing = false;
     try {
       await post("/panel/api/chat/clear", {});
-      turns = [];
-      notice = null;
+      d.bus.wipe();
       error = "";
     } catch (e) {
       if (d.isLost(e)) return;
@@ -94,29 +105,24 @@ export function makeChat(d) {
     d.render();
   }
 
-  function view() {
-    const list = el("div", { class: "chat-log", id: "chat-log", role: "log", "aria-live": "polite" });
-    if (loaded && !turns.length && !notice && !busy) list.append(el("div", { class: "empty", text: "Type your message in the BasalMind chat box. Your own AI answers here." }));
-    for (const t of turns) list.append(el("div", { class: "chat-turn " + (t.role === "user" ? "you" : "ai") }, el("span", { class: "sr", text: t.role === "user" ? "You:" : "Your AI:" }), el("p", { class: "chat-text", text: t.text })));
-    if (busy) list.append(el("p", { class: "muted", text: "Your AI is answering..." }));
-    if (notice) list.append(el("div", { class: notice.kind === "help" ? "journal-help" : "journal-note", role: notice.kind === "help" ? "alert" : null }, ...notice.lines.map((x) => el("p", { text: x }))));
-    if (error) list.append(el("p", { class: "error", role: "alert", text: error }));
-    const tools = clearing
-      ? el("div", { class: "row" }, el("span", { text: "Delete this whole chat from your pod?" }), btn("Delete", clear, "danger", { id: "chat-clear-yes" }), btn("Keep", () => { clearing = false; d.render(); }, "", { id: "chat-clear-no" }))
-      : el("div", { class: "row" }, btn(ASK_BASALMIND, () => d.send({ type: "ask_basalmind" }), "", { id: "ask-basalmind" }), turns.length ? btn("Clear chat", () => { clearing = true; d.render(); }, "link", { id: "chat-clear", disabled: busy }) : null);
-    return el("div", { class: "panel chat" }, list, tools, el("p", { class: "journal-note", text: AI_NOTE + " " + ALWAYS + " " + CRISIS_LINE }), d.footer());
+  // The unlocked strip: one line, drawn by the pod.
+  function strip(lock) {
+    if (error) return el("div", { class: "strip" }, el("span", { class: "strip-note error", role: "alert", text: error }), lock);
+    if (clearing) return el("div", { class: "strip" }, el("span", { class: "strip-note", text: "Delete this whole chat?" }), btn("Delete", clear, "link danger", { id: "chat-clear-yes" }), btn("Keep", () => { clearing = false; d.render(); }, "link", { id: "chat-clear-no" }));
+    return el("div", { class: "strip" }, busy ? el("span", { class: "strip-note", text: "Your AI is answering..." }) : btn("Clear chat", () => { clearing = true; d.render(); }, "link", { id: "chat-clear" }), lock);
   }
 
   return {
-    open, turn, rules, view,
-    // Session gone or locked: nothing of the conversation stays on this page. Help lines do (a person in trouble keeps them).
+    open, turn, rules, strip, clear,
+    waiting: () => pending !== null,
+    // Session gone or locked: nothing of the conversation stays here, and every bubble is told to hide its words. A waiting turn goes back to BasalMind only when the pod
+    // cannot ever answer it (the page tells the person); here it stays until the person unlocks.
     reset() {
-      turns = [];
       held = null;
       loaded = busy = clearing = false;
       error = "";
-      if (notice && notice.kind !== "help") notice = null;
+      d.bus.wipe();
+      if (pending) d.bus.publish(pending.turn_id, { state: "typing" });      // it still waits for the next unlock
     },
-    helpBox: () => (notice && notice.kind === "help" ? el("div", { class: "journal-help", role: "alert" }, ...notice.lines.map((x) => el("p", { text: x }))) : null),
   };
 }
