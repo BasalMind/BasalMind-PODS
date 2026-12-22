@@ -14,8 +14,13 @@ export const PASSAGE_CHARS = 800;
 export const PASSAGES_MAX = 4;
 
 const clip = (s, n) => { const c = Array.from(String(s ?? "")); return c.length > n ? c.slice(0, n).join("") + "..." : c.join(""); };
-// A person's text can never open or close a block.
-const data = (s, n) => clip(s, n).replace(/={2,}/g, "=");
+// A person's text (or BasalMind's, or a passage) can never open or close a block (R2 L1 on core #4784). NFKC first, so fullwidth and small equals signs
+// (U+FF1D, U+FE66, U+207C, ...) and "⩵"/"⩶" become "="; then any run of two or more equals-like marks is one "=", even with zero-width,
+// format (\p{Cf}), combining (\p{M}) or space characters between them, and including lookalikes NFKC keeps (box-drawing ═, ≡, ≣,
+// ゠, ꞊, ᐀, ⹀). Those in-between characters are kept everywhere else (an emoji's zero-width joiner still joins).
+const EQ = "=\u2550\u2261\u2263\u30a0\ua78a\u1400\u2e40";
+const EQ_RUN = new RegExp(`[${EQ}](?:[\\p{Cf}\\p{M} \\t\\u00a0\\u3000]*[${EQ}])+`, "gu");
+export const data = (s, n) => clip(String(s ?? "").normalize("NFKC"), n).replace(EQ_RUN, "=");
 const block = (label, body) => `=== ${label} ===\n${body}\n=== END ${label} ===`;
 
 function bundleText(b) {
