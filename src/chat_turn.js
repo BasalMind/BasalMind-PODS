@@ -11,7 +11,7 @@ import { guardReply } from "./chat_reply_guard.js";
 import { ensureTurns, heldBundle, keepBundle, takeIntent, takeTurn, verifyHandoff } from "./chat_handoff.js";
 import { ensureRules, loadRules, PINNED, acceptRules } from "./chat_rules.js";
 import { makeChatFloor } from "./chat_floor.js";
-import { buildMessages, newMarker, newSessionId, windowTurns, PASSAGES_MAX, readAnswer, runArgs } from "./chat_prompt.js";
+import { buildMessages, newMarker, newSessionId, stripTok, windowTurns, PASSAGES_MAX, readAnswer, runArgs } from "./chat_prompt.js";
 
 export const CHAT_FACETS = ["journal", "plans"];
 export const MODEL_TIMEOUT_MS = 30_000;
@@ -55,11 +55,21 @@ export function takeBetween(ctx, sql, between, floor, now, typedSeq = null) {
       // the person saw BasalMind's lines live. checkReply would be wrong here: BasalMind's help lines carry links (211.org) and would be dropped.
       if (at <= cleared || floor.check(t.text)) continue;
       if (!rows(sql, `INSERT INTO chat_between_seen (id) VALUES (?) ON CONFLICT DO NOTHING RETURNING id;`, t.id).length) continue;
-      sql(`INSERT INTO chat_log (role, text, at, bid) VALUES ('basalmind', ?, ?, ?);`, t.text, at, t.id);      // bid: the frame drops its live bubble of the same id
+      sql(`INSERT INTO chat_log (role, text, at, bid) VALUES ('basalmind', ?, ?, ?);`, keep(sql, t.text, true), at, t.id);      // bid: the frame drops its live bubble of the same id
     }
     sql(`DELETE FROM chat_between_seen WHERE rowid <= (SELECT max(rowid) FROM chat_between_seen) - ?;`, LOG_MAX * 4);
     trimLog(sql);
   });
+}
+
+// R2 B1 on #43: text about to be stored that carries this chat's block-marker token. The token is rotated (one cache miss, only then), so a stored
+// copy is a dead token. strip: BasalMind's and the AI's words lose it (a space each; it is a random code to the person); the person's own words are
+// kept exactly as typed, the rotation alone disarms them.
+function keep(sql, text, strip) {
+  const marker = state(sql).marker;
+  if (!marker || !String(text).normalize("NFKC").includes(marker)) return text;
+  sql(`UPDATE chat_state SET marker = ? WHERE id = 1;`, newMarker());
+  return strip ? stripTok(String(text).normalize("NFKC"), marker) : text;
 }
 
 // The person's own message, at Send, in their own pod (FRAME-CONTRACT v2). -> its seq.
@@ -67,7 +77,7 @@ export function takeBetween(ctx, sql, between, floor, now, typedSeq = null) {
 // under the message it answers (takeBetween, BL#22546). A random number, not person data; it goes when the row goes (Clear chat, trim, reconcile).
 export function logUser(sql, text, at, nonce = null) {
   ensureChat(sql);
-  const seq = rows(sql, `INSERT INTO chat_log (role, text, at, nonce) VALUES ('user', ?, ?, ?) RETURNING seq;`, text, at, nonce)[0].seq;
+  const seq = rows(sql, `INSERT INTO chat_log (role, text, at, nonce) VALUES ('user', ?, ?, ?) RETURNING seq;`, keep(sql, text, false), at, nonce)[0].seq;
   trimLog(sql);
   return seq;
 }
@@ -263,6 +273,7 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   const now = clock();
   const said = state(sql).ai_line_at;
   const aiLine = turn.aiStatementDue || said === null || now - said >= AI_LINE_EVERY_MS;
+  answer = { ...answer, text: keep(sql, answer.text, true) };      // R2 B1 on #43: a reply never keeps (nor shows) this chat's marker token
   ctx.storage.transactionSync(() => {
     const seq = rows(sql, `INSERT INTO chat_log (role, text, at) VALUES ('assistant', ?, ?) RETURNING seq;`, answer.text, now)[0].seq;
     for (const s of sources.values()) sql(`INSERT INTO chat_log_sources (seq, facet, entry_id, hash) VALUES (?, ?, ?, ?);`, seq, s.facet, s.entry_id, s.hash);

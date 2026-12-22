@@ -27,12 +27,16 @@ const clip = (s, n) => { const c = Array.from(String(s ?? "")); return c.length 
 const EQ = "=\u2550-\u256c\u2261\u2263\u2248\u30a0\u3013\ua78a\u1400\u2e40\u{1F7F0}";
 const EQ_RUN = new RegExp(`[${EQ}](?:[\\p{Cf}\\p{M}\\p{Zl}\\p{Zp} \\t\\u00a0\\u3000\\u3164\\u115f\\u1160\\uffa0\\u2800]*[${EQ}])+`, "gu");
 export const data = (s, n) => clip(String(s ?? "").normalize("NFKC"), n).replace(EQ_RUN, "=");
-// marker: this chat's random token (chat_turn.js chat_state.marker); "" (tests, an older caller) = the plain markers. Any copy of it inside a body is
-// removed, so even text that somehow carries it cannot close the block.
+// marker: this chat's random token (chat_turn.js chat_state.marker); "" (tests, an older caller) = the plain markers. The model sees it, so any text
+// may carry it (an echoed reply, a passage that asked for it). guard() makes such a copy harmless (R2 B1 on #43): NFKC first (a fullwidth copy becomes
+// the token), then every copy becomes a SPACE (not in the token's alphabet, so no halves can rejoin into it), then the equals runs collapse again (so
+// "=tok=tok=" -> "= = =" -> "="). Removing it with "" instead would rebuild "===" and the token itself from their halves.
+// chat_turn.js also never stores a reply that carries the token and rotates it when stored text did (stripTok / rotate).
+export const guard = (s, marker) => (marker ? stripTok(String(s ?? "").normalize("NFKC"), marker).replace(EQ_RUN, "=") : s);
+export const stripTok = (s, marker) => (marker ? String(s).split(marker).join(" ") : s);
 export const newMarker = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
 const tag = (label, marker) => (marker ? `${label} [${marker}]` : label);
-const scrub = (s, marker) => (marker ? String(s).split(marker).join("") : s);
-const block = (label, body, marker = "") => `=== ${tag(label, marker)} ===\n${scrub(body, marker)}\n=== END ${tag(label, marker)} ===`;
+const block = (label, body, marker = "") => `=== ${tag(label, marker)} ===\n${guard(body, marker)}\n=== END ${tag(label, marker)} ===`;
 
 function bundleText(b) {
   const out = [];
@@ -110,7 +114,7 @@ export function buildMessages({ bundle, turns = [], passages = [], message, cont
   for (const t of turns) {
     if (!shownRows.has(t)) continue;
     if (t.role === "basalmind") push("user", block(BASALMIND_LABEL, quoted.get(t), marker));
-    else push(t.role === "assistant" ? "assistant" : "user", scrub(data(t.text, TURN_CHARS), marker));
+    else push(t.role === "assistant" ? "assistant" : "user", guard(data(t.text, TURN_CHARS), marker));
   }
   push("user", tail.join("\n\n"));
   return out;
