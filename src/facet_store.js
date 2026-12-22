@@ -31,6 +31,9 @@ import { facet as journal } from "../schema/facets/journal.js";
 import { facet as plans } from "../schema/facets/plans.js";
 import { chatMarks, chatRetrieve } from "./chat_retrieve.js";
 import { ensureSmart, dropVectors, smartState, setSmart, smartSearch, fillVectors } from "./journal_smart.js";
+import { ensureReadMode, readMode, setReadMode, MODES } from "./ai_read_mode.js";
+
+export const READ_MODE_FACETS = ["journal", "plans"];
 
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000; // retention choice, one constant
 export const MAX_OPS_PER_RECEIPT = 20;
@@ -82,7 +85,7 @@ export class FacetStore extends DurableObject {
   // The only RPC entry (PodRoot.facetCall). Errors come back as data so their
   // status survives the RPC boundary.
   async call(method, facet, body) {
-    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch", "chatRetrieve", "chatMarks"].includes(method)) return { __error: "bad_method", status: 400 };
+    if (!["read", "apply", "undo", "erase", "forget", "smart", "setSmart", "smartSearch", "chatRetrieve", "chatMarks", "readMode", "setReadMode"].includes(method)) return { __error: "bad_method", status: 400 };
     try {
       return await this[method](facet, body);
     } catch (e) {
@@ -115,8 +118,8 @@ export class FacetStore extends DurableObject {
     this.sql(`CREATE TABLE IF NOT EXISTS facet_self (name TEXT PRIMARY KEY) STRICT;`);      // alarm() has no arguments: it reads its own facet here
     this.sql(`INSERT OR IGNORE INTO facet_self (name) VALUES (?);`, facet);
     if (facet === "journal") ensureSmart((q, ...b) => this.sql(q, ...b));      // the mark column (pods older than it) and the one view the AI reads
-    if (facet === "plans") {      // the same one read point for any model: only the plans the person marked
-      this.sql(`CREATE VIEW IF NOT EXISTS ai_readable_passages AS ${this.listNames(def).map((t) => `SELECT id AS entry_id, text, '${t}' AS thing FROM plans_${t} WHERE ai_may_read = 1`).join(" UNION ALL ")};`);
+    if (facet === "plans") {      // the same one read point for any model, by the person's read mode (src/ai_read_mode.js)
+      ensureReadMode((q, ...b) => this.sql(q, ...b), this.listNames(def).map((t) => ({ table: `plans_${t}`, cols: `'${t}' AS thing` })));
     }
     this.facetName = facet;
     return def;
@@ -190,6 +193,20 @@ export class FacetStore extends DurableObject {
     return smartSearch(this.smartSql(facet), this.env, body);
   }
 
+  // The read mode (src/ai_read_mode.js). Only PodRoot calls these, and only setReadMode after a fresh passkey assertion bound to `mode`.
+  readMode(facet) {
+    if (!READ_MODE_FACETS.includes(facet)) throw new FacetError(404, "unknown_facet");
+    this.ensure(facet);
+    return { mode: readMode((q, ...b) => this.sql(q, ...b)) };
+  }
+
+  setReadMode(facet, body) {
+    if (!READ_MODE_FACETS.includes(facet)) throw new FacetError(404, "unknown_facet");
+    if (!MODES.includes(body?.mode)) throw new FacetError(400, "bad_mode");
+    this.ensure(facet);
+    return { mode: setReadMode((q, ...b) => this.sql(q, ...b), body.mode) };
+  }
+
   // What the person's own AI may be shown for one message (src/chat_retrieve.js). The only way chat reads an entry or a plan.
   chatRetrieve(facet, body) {
     this.ensure(facet);
@@ -257,7 +274,7 @@ export class FacetStore extends DurableObject {
   writeItem(facet, def, list, id, value, at) {
     const fields = def.lists[list].fields.map((f) => f.name);
     const cols = ["id", ...fields, "updated_at"];
-    const vals = [id, ...fields.map((f) => toColumn(f === "ai_may_read" ? value[f] ?? 0 : value[f])), at];      // an Undo copy from before the mark means no
+    const vals = [id, ...fields.map((f) => toColumn(f === "ai_may_read" || f === "ai_off_limits" ? value[f] ?? 0 : value[f])), at];      // an Undo copy from before the mark means no
     this.sql(
       `INSERT INTO ${this.table(facet, list)} (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})
        ON CONFLICT (id) DO UPDATE SET ${cols.slice(1).map((c) => `"${c}" = excluded."${c}"`).join(", ")};`,

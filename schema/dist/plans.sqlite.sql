@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS plans_alcohol (
   id TEXT PRIMARY KEY,
   "text" TEXT NOT NULL CHECK ("text" IS NULL OR (length("text") >= 1 AND length("text") <= 1000)),
   "ai_may_read" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_may_read" IS NULL OR ("ai_may_read" IN (0, 1))),
+  "ai_off_limits" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_off_limits" IS NULL OR ("ai_off_limits" IN (0, 1))),
   "updated_at" TEXT NOT NULL
 );
 
@@ -13,6 +14,7 @@ CREATE TABLE IF NOT EXISTS plans_doomscrolling (
   id TEXT PRIMARY KEY,
   "text" TEXT NOT NULL CHECK ("text" IS NULL OR (length("text") >= 1 AND length("text") <= 1000)),
   "ai_may_read" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_may_read" IS NULL OR ("ai_may_read" IN (0, 1))),
+  "ai_off_limits" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_off_limits" IS NULL OR ("ai_off_limits" IN (0, 1))),
   "updated_at" TEXT NOT NULL
 );
 
@@ -20,6 +22,7 @@ CREATE TABLE IF NOT EXISTS plans_tobacco (
   id TEXT PRIMARY KEY,
   "text" TEXT NOT NULL CHECK ("text" IS NULL OR (length("text") >= 1 AND length("text") <= 1000)),
   "ai_may_read" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_may_read" IS NULL OR ("ai_may_read" IN (0, 1))),
+  "ai_off_limits" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_off_limits" IS NULL OR ("ai_off_limits" IN (0, 1))),
   "updated_at" TEXT NOT NULL
 );
 
@@ -27,6 +30,7 @@ CREATE TABLE IF NOT EXISTS plans_vaping (
   id TEXT PRIMARY KEY,
   "text" TEXT NOT NULL CHECK ("text" IS NULL OR (length("text") >= 1 AND length("text") <= 1000)),
   "ai_may_read" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_may_read" IS NULL OR ("ai_may_read" IN (0, 1))),
+  "ai_off_limits" INTEGER NOT NULL DEFAULT 0 CHECK ("ai_off_limits" IS NULL OR ("ai_off_limits" IN (0, 1))),
   "updated_at" TEXT NOT NULL
 );
 

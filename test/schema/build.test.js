@@ -32,8 +32,8 @@ describe("build", () => {
     expect(memoir.lists.chapters).toBeDefined();
     expect(m.spec_cid).toBe(cidOf(Buffer.from(canonicalJson(m.facets))));
     expect(m.spec_cid).toMatch(/^bafkrei[a-z2-7]+$/);
-    // Re-pinned in 0.1.5 (journal ai_may_read, default no; the plans facet); in 0.1.4 (journal text 3000 -> 5000); before that in pod-kernel-2 (category + generated home).
-    expect(m.spec_cid).toBe("bafkreifodcpxe4esjzb3ifhnlv2pher3amteekoldgymx7b6evschzn42y");
+    // Re-pinned for seamless own-AI (journal + plans ai_off_limits, default no; DESIGN-SEAMLESS P2); in 0.1.5 (journal ai_may_read, default no; the plans facet); in 0.1.4 (journal text 3000 -> 5000); before that in pod-kernel-2 (category + generated home).
+    expect(m.spec_cid).toBe("bafkreicrvwclyotdjm34ndon44szn6twv4ppdxkxrues6mqjtgudgbqq5q");
     expect(m.facets.map((f) => [f.name, f.category, f.home])).toEqual([
       ["health", "hipaa_adjacent", "customer_pod"], ["money", "money_self_reported", "postgres"], ["memoir", "memoir_private", "customer_pod"], ["journal", "hipaa_adjacent", "customer_pod"], ["plans", "hipaa_adjacent", "customer_pod"],
     ]);
