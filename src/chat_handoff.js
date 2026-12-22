@@ -29,11 +29,14 @@ function readBetween(v, now) {
   let total = 0;
   const out = [];
   for (const t of v) {
-    if (!isObject(t) || Object.keys(t).some((k) => !["id", "at", "text"].includes(k))) return null;
+    if (!isObject(t) || Object.keys(t).some((k) => !["id", "at", "text", "re"].includes(k))) return null;
+    // re (optional, BL#22546): the nonce of the person's message this reply answers. Only a pointer: the pod looks it up among the nonces IT logged
+    // at Send (takeBetween), so BasalMind can never name a row the pod did not write itself.
+    if (t.re !== undefined && (typeof t.re !== "string" || !NONCE_RE.test(t.re))) return null;
     if (typeof t.id !== "string" || !TURN_RE.test(t.id) || !Number.isSafeInteger(t.at) || t.at < 0 || t.at > (now + CLOCK_SLACK_SECONDS) * 1000) return null;
     if (typeof t.text !== "string" || !t.text.trim() || t.text.length > BETWEEN_TEXT_MAX) return null;
     total += t.text.length;
-    out.push({ id: t.id, at: t.at, text: t.text });
+    out.push({ id: t.id, at: t.at, text: t.text, ...(t.re !== undefined ? { re: t.re } : {}) });
   }
   return total > BETWEEN_TOTAL_MAX ? null : out;
 }
@@ -134,7 +137,7 @@ export async function verifyHandoff(body, { publicKeys, origin, now, held = null
 
 // Session-authed (the person's unlocked pod frame). -> { ok, exp } | { status, error }. A retry of the same nonce with the same words is a success
 // (a lost response); the same nonce with other words is 409. When 8 are open, the oldest goes (step-ins never consume one).
-// logUser(text) -> seq: the person's own message, written to their chat log once, at Send.
+// logUser(text, nonce) -> seq: the person's own message, written to their chat log once, at Send, with the nonce it was sent under (BL#22546).
 export async function registerIntent(sql, body, nowMs, logUser) {
   const nonce = body?.nonce, text = body?.text;
   if (!isObject(body) || typeof nonce !== "string" || !NONCE_RE.test(nonce) || typeof text !== "string" || !text.trim() || text.length > INTENT_TEXT_MAX
@@ -147,7 +150,7 @@ export async function registerIntent(sql, body, nowMs, logUser) {
   if (had) return had.text_sha256 === hash ? { ok: true, exp: had.exp } : { status: 409, error: "intent_exists" };
   sql(`DELETE FROM chat_intents WHERE nonce IN (SELECT nonce FROM chat_intents ORDER BY exp ASC LIMIT max(0, (SELECT count(*) FROM chat_intents) - ?));`, INTENTS_OPEN_MAX - 1);
   const exp = nowMs + INTENT_TTL_MS;
-  const seq = logUser(text);
+  const seq = logUser(text, nonce);
   sql(`INSERT INTO chat_intents (nonce, text_sha256, exp, log_seq) VALUES (?, ?, ?, ?);`, nonce, hash, exp, seq);
   return { ok: true, exp };
 }

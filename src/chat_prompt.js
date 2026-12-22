@@ -1,7 +1,8 @@
 // What the person's own AI is sent, in the order that lets Cloudflare reuse the start of the prompt (prefix caching): everything that stays the same first,
 // everything that changes per turn last.
 //   1 system text + BasalMind bundle     2 earlier turns     3 THE TAIL: passages + the new message
-// Nothing that changes per turn (a time, an id, passages) may move above the tail. Labels come from core (chat_rules_data.js) and match the system text.
+// Nothing that changes per turn (a time, an id, passages) may move above the tail. BasalMind's own rows (BL#22546) are history: once written they
+// do not change, so they sit at their place in it. Labels come from core (chat_rules_data.js) and match the system text.
 import { CHAT_DATA } from "./chat_rules_data.js";
 
 const LABEL = CHAT_DATA.blocks;
@@ -70,17 +71,15 @@ export function windowTurns(turns) {
   return { window, said };
 }
 
-// turns: chat_log rows, oldest first. The person's and this AI's turns are chat messages; BasalMind's (role "basalmind") go ONLY into a quoted
-// data block in the tail, never as a turn of either side. Neighbours of one role are joined, so the roles always alternate.
+// turns: chat_log rows, oldest first. The person's and this AI's turns are chat messages; BasalMind's (role "basalmind") go ONLY into quoted
+// data blocks at their place in the history (BL#22546), never as a turn of either side. Neighbours of one role are joined, so the roles always alternate.
 export function buildMessages({ bundle, turns = [], passages = [], message, context = null }) {
   const head = [bundle.system, block(LABEL.bundle, bundleText(bundle))];
   const shown = passages.slice(0, PASSAGES_MAX).map((p) => `[${p.kind === "plan" ? "plan" : `journal, ${data(p.day, 10)}`}] ${data(p.text, PASSAGE_CHARS)}`);
   const { window, said: saidRows } = windowTurns(turns);
-  const said = saidRows.map((t) => data(t.text, TURN_CHARS));
   const tail = [];
   const facts = contextText(context);
   if (facts) tail.push(block(CONTEXT_LABEL, facts));      // changes during a day: tail only, so the head stays cached
-  if (said.length) tail.push(block(BASALMIND_LABEL, data(said.join("\n\n"), BASALMIND_CHARS)));
   if (shown.length) tail.push(block(LABEL.passages, shown.join("\n\n")));
   tail.push(block(LABEL.message, data(message, 8000)));
   const out = [{ role: "system", content: head.join("\n\n") }];
@@ -89,7 +88,19 @@ export function buildMessages({ bundle, turns = [], passages = [], message, cont
     if (out.length > 1 && last.role === role) last.content += "\n\n" + content;
     else out.push({ role, content });
   };
-  for (const t of window) push(t.role === "assistant" ? "assistant" : "user", data(t.text, TURN_CHARS));
+  // BL#22546: each of BasalMind's rows is shown WHERE it is in the log (under the message it answered), so the model reads the thread in the order
+  // the person saw it. It is still only a quoted data block on the person's side of the exchange, labelled as BasalMind's words: never a turn of
+  // either side. Each row is cut to TURN_CHARS on its own, then whole OLDEST rows go until they fit BASALMIND_CHARS: a new reply never rewrites
+  // an older row already in the cached prefix (it can only drop one, which a moving history window does anyway).
+  const rowsIn = saidRows.map((t) => [t, data(t.text, TURN_CHARS)]).filter(([, text]) => text.trim());
+  while (rowsIn.reduce((n, [, text]) => n + text.length, 0) > BASALMIND_CHARS) rowsIn.shift();
+  const quoted = new Map(rowsIn);
+  const shownRows = new Set([...window, ...quoted.keys()]);
+  for (const t of turns) {
+    if (!shownRows.has(t)) continue;
+    if (t.role === "basalmind") push("user", block(BASALMIND_LABEL, quoted.get(t)));
+    else push(t.role === "assistant" ? "assistant" : "user", data(t.text, TURN_CHARS));
+  }
   push("user", tail.join("\n\n"));
   return out;
 }

@@ -26,7 +26,7 @@ describe("the closed unions", () => {
   });
   it("out of the frame: submit, fallback, open_pod_tab, report only. No done, no ready, no state, no height, no error.", () => {
     expect(types(ChatFrameOut)).toEqual(["fallback", "open_pod_tab", "report", "submit"]);
-    expect(keys(ChatFrameOut)).toEqual({ submit: ["held", "nonce", "text"], fallback: ["nonce", "text"], open_pod_tab: ["facet"], report: ["answer", "question", "turn_id"] });
+    expect(keys(ChatFrameOut)).toEqual({ submit: ["held", "nonce", "text"], fallback: ["nonce", "re", "text"], open_pod_tab: ["facet"], report: ["answer", "question", "turn_id"] });
     for (const bad of [{ type: "done", turn_id: T, answered: true }, { type: "height", px: 32 }, { type: "bubble_height", px: 56, turn_id: T }, { type: "state", state: "locked" }, { type: "ready", held: null }, { type: "error" }]) expect(ChatFrameOut.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
   it("the only words that can leave are the ones the person typed (bounded), and nothing else carries any field with a reply", () => {
@@ -35,6 +35,8 @@ describe("the closed unions", () => {
     expect(ChatFrameOut.safeParse({ type: "submit", nonce: "short", text: "hi", held: null }).success).toBe(false);
     expect(ChatFrameOut.safeParse({ type: "submit", nonce: NONCE, text: "hi", held: null, extra: 1 }).success).toBe(false);
     expect(ChatFrameOut.safeParse({ type: "fallback", text: "hi", nonce: "N".repeat(22), reason: "quota" }).success).toBe(false);
+    expect(ChatFrameOut.safeParse({ type: "fallback", text: "hi", nonce: "N".repeat(22), re: "R".repeat(22) }).success).toBe(true);      // BL#22546
+    expect(ChatFrameOut.safeParse({ type: "fallback", text: "hi", nonce: "N".repeat(22), re: "short" }).success).toBe(false);
     expect(ChatFrameOut.safeParse({ type: "open_pod_tab", facet: "journal", mode: "all_but_off_limits" }).success).toBe(false);
     expect(ChatFrameOut.safeParse({ type: "open_pod_tab", facet: "https://evil.example" }).success).toBe(false);
   });

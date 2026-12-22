@@ -298,6 +298,8 @@ describe("when something fails", () => {
     await tick();
     expect(out()[1]).toMatchObject({ type: "fallback", text: "hi there" });
     expect(out()[1].nonce).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(out()[1].re).toBe(out()[0].nonce);      // BL#22546: the intent nonce the words were logged under, so BasalMind's answer is filed under them
+    expect(out()[1].nonce).not.toBe(out()[0].nonce);      // the pairing token stays fresh: a late line for the first wait never ends this one
     expect(ChatFrameOut.safeParse(out()[1]).success).toBe(true);
   });
   it("says so inside the frame when BasalMind never answers, and lets the person try again", async () => {

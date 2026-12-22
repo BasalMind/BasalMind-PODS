@@ -767,7 +767,7 @@ export class PodRoot extends DurableObject {
       const now = Date.now();
       // A message the floor stops is never kept (as before); the intent still goes, so the turn is answered with the floor's lines.
       const floor = makeChatFloor(loadRules(sql, Math.floor(now / 1000)));
-      const r = await registerIntent(sql, b, now, (text) => (floor.check(text) ? null : logUser(sql, text, now)));
+      const r = await registerIntent(sql, b, now, (text, nonce) => (floor.check(text) ? null : logUser(sql, text, now, nonce)));
       if (r.error) throw new PanelError(r.status, r.error);
       return r;
     }));
