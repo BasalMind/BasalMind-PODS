@@ -343,6 +343,15 @@ describe("report this answer", () => {
     await vi.advanceTimersByTimeAsync(600);
     expect($("report-send").disabled).toBe(false);
   });
+  it("a stream of say lines does not keep resetting the hold", async () => {
+    await answered();
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(600);
+    dom.fromPage({ type: "say", text: "one" });
+    await vi.advanceTimersByTimeAsync(500);
+    expect($("report-send").disabled).toBe(false);
+  });
   it("with IntersectionObserver v2: asks for trackVisibility with a delay, and an invisible or covered frame never counts", async () => {
     await boot({ v2: true });
     await answered();

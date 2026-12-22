@@ -36,7 +36,6 @@ export function makeChat(d) {
   const SAY_KEEP = 20;      // BasalMind's lines kept on screen: the newest twenty
   const push = (item) => {
     items.push(item);
-    if (reporting) startReportTimer();
     while (items.length > ITEMS_MAX) items.shift();
     if (item.who === "basalmind") { const said = items.filter((x) => x.who === "basalmind"); if (said.length > SAY_KEEP) items.splice(items.indexOf(said[0]), 1); }
   };
