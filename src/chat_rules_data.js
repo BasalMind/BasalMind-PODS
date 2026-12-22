@@ -1,7 +1,9 @@
 // Exported by BasalMind core (basaltribe/pod_chat_export.py). Do not edit: test/schema/chat_rules.test.js checks it against core's file.
 export const CHAT_DATA = {
  "blocks": {
+  "basalmind_said": "BASALMIND SAID",
   "bundle": "FROM BASALMIND",
+  "context": "TRUE RIGHT NOW",
   "history": "EARLIER IN THIS CHAT",
   "memory": "YOUR NOTES IN THIS POD",
   "message": "THEIR MESSAGE NOW",
