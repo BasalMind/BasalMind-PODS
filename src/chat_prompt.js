@@ -1,8 +1,11 @@
 // What the person's own AI is sent, in the order that lets Cloudflare reuse the start of the prompt (prefix caching): everything that stays the same first,
 // everything that changes per turn last.
 //   1 system text + BasalMind bundle     2 earlier turns     3 THE TAIL: passages + the new message
-// Nothing that changes per turn (a time, an id, passages) may move above the tail. BasalMind's own rows (BL#22546) are history: once written they
-// do not change, so they sit at their place in it. Labels come from core (chat_rules_data.js) and match the system text.
+// Nothing that changes per turn (a time, an id, passages) may move above the tail. BasalMind's own rows (BL#22546) are history and sit at their place
+// in it (not in the tail): once written a row does not change, though a new row filed under an older message changes the prefix from there once.
+// Labels come from core (chat_rules_data.js) and match the system text. Every real block marker also carries this chat's random marker token
+// (chat_state.marker, new at each Clear): typed, journal or BasalMind text cannot know it, so cannot forge a marker (R2 L1 on #42). Per chat, not
+// per turn, so the cached prefix stays the same from turn to turn.
 import { CHAT_DATA } from "./chat_rules_data.js";
 
 const LABEL = CHAT_DATA.blocks;
@@ -19,10 +22,17 @@ const clip = (s, n) => { const c = Array.from(String(s ?? "")); return c.length 
 // (U+FF1D, U+FE66, U+207C, ...) and "⩵"/"⩶" become "="; then any run of two or more equals-like marks is one "=", even with zero-width,
 // format (\p{Cf}), combining (\p{M}) or space characters between them, and including lookalikes NFKC keeps (box-drawing ═, ≡, ≣,
 // ゠, ꞊, ᐀, ⹀). Those in-between characters are kept everywhere else (an emoji's zero-width joiner still joins).
-const EQ = "=\u2550\u2261\u2263\u30a0\ua78a\u1400\u2e40";
-const EQ_RUN = new RegExp(`[${EQ}](?:[\\p{Cf}\\p{M} \\t\\u00a0\\u3000]*[${EQ}])+`, "gu");
+// R2 L1 on #42 adds the survivors it found: U+1F7F0 heavy equals, U+3013 geta, the box-drawing doubles U+2550-U+256C, U+2248 almost equal; and as
+// in-between characters the Hangul fillers (U+3164, U+115F, U+1160, U+FFA0), the Braille blank (U+2800) and line / paragraph separators.
+const EQ = "=\u2550-\u256c\u2261\u2263\u2248\u30a0\u3013\ua78a\u1400\u2e40\u{1F7F0}";
+const EQ_RUN = new RegExp(`[${EQ}](?:[\\p{Cf}\\p{M}\\p{Zl}\\p{Zp} \\t\\u00a0\\u3000\\u3164\\u115f\\u1160\\uffa0\\u2800]*[${EQ}])+`, "gu");
 export const data = (s, n) => clip(String(s ?? "").normalize("NFKC"), n).replace(EQ_RUN, "=");
-const block = (label, body) => `=== ${label} ===\n${body}\n=== END ${label} ===`;
+// marker: this chat's random token (chat_turn.js chat_state.marker); "" (tests, an older caller) = the plain markers. Any copy of it inside a body is
+// removed, so even text that somehow carries it cannot close the block.
+export const newMarker = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
+const tag = (label, marker) => (marker ? `${label} [${marker}]` : label);
+const scrub = (s, marker) => (marker ? String(s).split(marker).join("") : s);
+const block = (label, body, marker = "") => `=== ${tag(label, marker)} ===\n${scrub(body, marker)}\n=== END ${tag(label, marker)} ===`;
 
 function bundleText(b) {
   const out = [];
@@ -65,6 +75,7 @@ export function contextText(context) {
 export const BASALMIND_SHOWN = 8;
 export function windowTurns(turns) {
   const window = historyWindow(turns.filter((t) => t.role !== "basalmind"));
+  while (window.length && window[0].role !== "user") window.shift();      // R2 L2 on #42: the history never opens with the AI (step-ins leave user rows unanswered)
   const from = window.length ? window[0] : null;
   const inside = (t) => !from || (from.at !== undefined && t.at !== undefined ? t.at >= from.at : t.seq >= from.seq);
   const said = turns.filter((t) => t.role === "basalmind" && inside(t)).slice(-BASALMIND_SHOWN);
@@ -73,15 +84,15 @@ export function windowTurns(turns) {
 
 // turns: chat_log rows, oldest first. The person's and this AI's turns are chat messages; BasalMind's (role "basalmind") go ONLY into quoted
 // data blocks at their place in the history (BL#22546), never as a turn of either side. Neighbours of one role are joined, so the roles always alternate.
-export function buildMessages({ bundle, turns = [], passages = [], message, context = null }) {
-  const head = [bundle.system, block(LABEL.bundle, bundleText(bundle))];
+export function buildMessages({ bundle, turns = [], passages = [], message, context = null, marker = "" }) {
+  const head = [bundle.system, block(LABEL.bundle, bundleText(bundle), marker)];
   const shown = passages.slice(0, PASSAGES_MAX).map((p) => `[${p.kind === "plan" ? "plan" : `journal, ${data(p.day, 10)}`}] ${data(p.text, PASSAGE_CHARS)}`);
   const { window, said: saidRows } = windowTurns(turns);
   const tail = [];
   const facts = contextText(context);
-  if (facts) tail.push(block(CONTEXT_LABEL, facts));      // changes during a day: tail only, so the head stays cached
-  if (shown.length) tail.push(block(LABEL.passages, shown.join("\n\n")));
-  tail.push(block(LABEL.message, data(message, 8000)));
+  if (facts) tail.push(block(CONTEXT_LABEL, facts, marker));      // changes during a day: tail only, so the head stays cached
+  if (shown.length) tail.push(block(LABEL.passages, shown.join("\n\n"), marker));
+  tail.push(block(LABEL.message, data(message, 8000), marker));
   const out = [{ role: "system", content: head.join("\n\n") }];
   const push = (role, content) => {
     const last = out[out.length - 1];
@@ -98,8 +109,8 @@ export function buildMessages({ bundle, turns = [], passages = [], message, cont
   const shownRows = new Set([...window, ...quoted.keys()]);
   for (const t of turns) {
     if (!shownRows.has(t)) continue;
-    if (t.role === "basalmind") push("user", block(BASALMIND_LABEL, quoted.get(t)));
-    else push(t.role === "assistant" ? "assistant" : "user", data(t.text, TURN_CHARS));
+    if (t.role === "basalmind") push("user", block(BASALMIND_LABEL, quoted.get(t), marker));
+    else push(t.role === "assistant" ? "assistant" : "user", scrub(data(t.text, TURN_CHARS), marker));
   }
   push("user", tail.join("\n\n"));
   return out;

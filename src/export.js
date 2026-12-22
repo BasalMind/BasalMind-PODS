@@ -35,6 +35,10 @@ export const PANEL_NOT_INCLUDED = [
   { what: "Security bookkeeping: sign-in challenges, sessions, device keys, setup and unlock records", why: "Security bookkeeping, not included. The devices list shows a short hint of each device." },
   { what: "Own-AI chat bookkeeping (turn limits, session state, intents, what was seen between sessions)", why: "Bookkeeping, not your content. The chat itself is included." },
 ];
+// What some fields mean (manifest "field_notes", the person's own download only). DRAFT words (FREEZE-WORDS), approved at the freeze.
+export const PANEL_FIELD_NOTES = [
+  { table: "chat_log", field: "nonce", note: "A one-time number your pod made when you pressed Send, so BasalMind's answer stays under your message." },      // BL#22546, DRAFT
+];
 // A facet's own store (pod-export-1): the item tables, the read mode and the smart-search setting go out; derived vectors, the usage counter, and the Undo / edit-history bookkeeping never do.
 // <facet>_ops is not exported: forget() nulls its copies, and a deleted entry lingers there up to the Undo window; the item tables are the person's whole current data.
 export const FACET_EXCLUDED = (facet) => new Set(["journal_vectors", "journal_smart_use", "facet_self", "facet_receipts", "facet_op_prior", `${facet}_ops`]);
@@ -62,7 +66,7 @@ export function dumpTables(sql, exclude = EXCLUDED_TABLES, { strict = false } = 
 }
 
 // tables: { qualifiedName: row[] }. Returns the full JSONL body string.
-export async function buildExport({ podId, generatedAt, tables, notIncluded }) {
+export async function buildExport({ podId, generatedAt, tables, notIncluded, fieldNotes }) {
   const manifestTables = {};
   const bodies = [];
   for (const name of Object.keys(tables).sort()) {
@@ -79,6 +83,7 @@ export async function buildExport({ podId, generatedAt, tables, notIncluded }) {
     hash_covers: "per table: UTF-8 bytes of its row lines (JSON.stringify of {type,table,row} + newline), concatenated in row order",
     tables: manifestTables,
     ...(notIncluded ? { not_included: notIncluded } : {}),      // only the person's own download says what it leaves out; the signed route's manifest is unchanged
+    ...(fieldNotes ? { field_notes: fieldNotes } : {}),
   };
   return JSON.stringify(manifest) + "\n" + bodies.join("");
 }

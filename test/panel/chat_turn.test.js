@@ -412,6 +412,28 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
       await turn("Q3", { extra: { between: [{ ...said("core-turn-1300000", "A1 from BasalMind", answered), re: n }] } });
       expect(await order()).toEqual(["Q1 soup?", "A1 from BasalMind", "Q2 bread?", "Q3", reply]);
     });
+    it("a mixed batch (rows with and without re) keeps its order (R1)", async () => {
+      const n = nonceOf();
+      expect((await intent({ nonce: n, text: "Q1 soup?" })).status).toBe(200);
+      await tick();
+      const a1 = ms();
+      await tick();
+      expect((await intent({ nonce: nonceOf(), text: "Q2 bread?" })).status).toBe(200);
+      await tick();
+      await turn("Q3", { extra: { between: [{ ...said("core-turn-1400000", "A1 named", a1), re: n }, said("core-turn-1500000", "A2 unnamed", ms())] } });
+      expect(await order()).toEqual(["Q1 soup?", "A1 named", "Q2 bread?", "A2 unnamed", "Q3", reply]);
+    });
+    it("the model's markers carry this chat's token: the same from turn to turn, new after Clear chat", async () => {
+      await turn("one");
+      await turn("two");
+      const tok = (i) => sent[i][1].messages[0].content.match(/^=== [^\n]* \[([a-z2-9]{6})\] ===$/m)[1];
+      expect(tok(0)).toBe(tok(1));
+      expect(sent[0][1].messages[0].content).toBe(sent[1][1].messages[0].content);      // the head is cached as before
+      expect((await call("/panel/api/chat/clear", { token, body: {} })).json).toEqual({ ok: true });
+      await turn("three");
+      expect(tok(2)).not.toBe(tok(0));
+      expect(JSON.stringify(await log())).not.toContain(tok(2));
+    });
     it("trusts only nonces this pod logged: unknown, cleared or never typed here = the old rule (under the newest row)", async () => {
       const old = nonceOf();
       expect((await intent({ nonce: old, text: "before clear" })).status).toBe(200);

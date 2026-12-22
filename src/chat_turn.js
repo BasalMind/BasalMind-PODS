@@ -11,7 +11,7 @@ import { guardReply } from "./chat_reply_guard.js";
 import { ensureTurns, heldBundle, keepBundle, takeIntent, takeTurn, verifyHandoff } from "./chat_handoff.js";
 import { ensureRules, loadRules, PINNED, acceptRules } from "./chat_rules.js";
 import { makeChatFloor } from "./chat_floor.js";
-import { buildMessages, newSessionId, windowTurns, PASSAGES_MAX, readAnswer, runArgs } from "./chat_prompt.js";
+import { buildMessages, newMarker, newSessionId, windowTurns, PASSAGES_MAX, readAnswer, runArgs } from "./chat_prompt.js";
 
 export const CHAT_FACETS = ["journal", "plans"];
 export const MODEL_TIMEOUT_MS = 30_000;
@@ -101,10 +101,13 @@ export function ensureChat(sql) {
   if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_log') WHERE name = 'bid';`).length) sql(`ALTER TABLE chat_log ADD COLUMN bid TEXT;`);
   if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_log') WHERE name = 'nonce';`).length) sql(`ALTER TABLE chat_log ADD COLUMN nonce TEXT;`);      // BL#22546
   if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_state') WHERE name = 'cleared_at';`).length) sql(`ALTER TABLE chat_state ADD COLUMN cleared_at INTEGER;`);
+  // This chat's block-marker token (chat_prompt.js): random, kept in the pod, new at each Clear. Never shown, never sent anywhere but the model.
+  if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_state') WHERE name = 'marker';`).length) sql(`ALTER TABLE chat_state ADD COLUMN marker TEXT;`);
 }
 
 function state(sql) {
   sql(`INSERT OR IGNORE INTO chat_state (id, session_id) VALUES (1, ?);`, newSessionId());
+  sql(`UPDATE chat_state SET marker = ? WHERE id = 1 AND marker IS NULL;`, newMarker());      // a pod from before the marker gets one now
   return rows(sql, `SELECT * FROM chat_state WHERE id = 1;`)[0];
 }
 
@@ -140,7 +143,7 @@ export function clearLog(ctx, sql, now = Date.now()) {
     sql(`DELETE FROM chat_log;`);
     sql(`DELETE FROM chat_intents;`);      // nothing typed before Clear is answered after it
     sql(`UPDATE chat_state SET cleared_at = ? WHERE id = 1;`, now);      // and no BasalMind reply dated before it comes back
-    sql(`UPDATE chat_state SET session_id = ? WHERE id = 1;`, newSessionId());      // a new conversation, also for Cloudflare
+    sql(`UPDATE chat_state SET session_id = ?, marker = ? WHERE id = 1;`, newSessionId(), newMarker());      // a new conversation, also for Cloudflare; a new marker
   });
   return { ok: true };
 }
@@ -235,7 +238,7 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   const shown = new Set(windowTurns(earlier).window.map((t) => t.seq));
   for (const s of rows(sql, `SELECT * FROM chat_log_sources;`)) if (shown.has(s.seq)) add({ facet: s.facet, entry_id: s.entry_id, hash: s.hash });
 
-  const messages = buildMessages({ bundle: turn.bundle, turns: earlier, passages, message: turn.message, context: turn.context });
+  const messages = buildMessages({ bundle: turn.bundle, turns: earlier, passages, message: turn.message, context: turn.context, marker: state(sql).marker });
   const reserved = worstCase(turn.bundle, messages);
   const day = reserveNeurons(sql, reserved);
   if (day === null) return end({ status: "limit" }, {}, "neurons");

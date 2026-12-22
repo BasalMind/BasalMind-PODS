@@ -14,7 +14,7 @@ import { createKeyResolver, parsePinnedPrincipals } from "./principal_keys.js";
 import { verifyDidLog, extractClaimedScid, activeUpdateKeys, extendsLog, storedEntries, InvalidDidLog, MAX_DID_LOG_BYTES } from "./did_log.js";
 import { ensureServiceKey } from "./service_key.js";
 import { bytesToBase64Url } from "./encoding.js";
-import { dumpTables, buildExport, PANEL_ROOT_EXCLUDED, PANEL_NOT_INCLUDED } from "./export.js";
+import { dumpTables, buildExport, PANEL_FIELD_NOTES, PANEL_ROOT_EXCLUDED, PANEL_NOT_INCLUDED } from "./export.js";
 import { InventoryFacet } from "./facets/inventory/index.js";
 import { FacetStore, FacetError, isPanelFacet, ERASABLE_FACETS, UNDO_WINDOW_MS, READ_MODE_FACETS } from "./facet_store.js";
 import { MODES as READ_MODES } from "./ai_read_mode.js";
@@ -813,7 +813,7 @@ export class PodRoot extends DurableObject {
       await P.confirmExport(s, b.assertion);
       // a panel-mode pod has no pod_meta row (that is the signed-mode pod's): its own DID names the file
       const podId = [...this.sql(`SELECT pod_id FROM pod_meta WHERE singleton = 1;`)][0]?.pod_id ?? [...this.sql(`SELECT did FROM panel_meta WHERE singleton = 1;`)][0]?.did ?? "unknown";
-      const body = await buildExport({ podId, generatedAt: new Date().toISOString(), tables: await this.collectPanelExportTables(), notIncluded: PANEL_NOT_INCLUDED });
+      const body = await buildExport({ podId, generatedAt: new Date().toISOString(), tables: await this.collectPanelExportTables(), notIncluded: PANEL_NOT_INCLUDED, fieldNotes: PANEL_FIELD_NOTES });
       await P.appendLog("pod_exported", s.credentialId.slice(0, 6), {});      // that it happened, never what was in it
       return new Response(body, { status: 200, headers: { "content-type": "text/jsonl; charset=utf-8", "content-disposition": 'attachment; filename="my-pod-data.jsonl"' } });
     }));
