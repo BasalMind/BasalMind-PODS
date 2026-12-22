@@ -43,7 +43,13 @@ export function takeBetween(ctx, sql, between, floor, now, typedSeq = null) {
       // Signed by BasalMind, compared with this pod's clock: never after the reply this turn writes, and never before the newest row already
       // here (R2 LOW 2: BasalMind cannot backdate a line above the person's own words). The message typed for THIS turn is left out of that
       // floor, so BasalMind's answer to an earlier step-in still sorts above it.
-      const newest = rows(sql, `SELECT max(at) AS at FROM chat_log WHERE seq IS NOT ?;`, typedSeq)[0]?.at ?? 0;
+      // BL#22546: a reply that names (re) a message the person typed in THIS chat is placed under that message instead: never earlier than that
+      // row, never after now, never above a reply (assistant or basalmind) already in the log. The pod trusts only nonces it logged itself; an
+      // unknown one (never typed here, trimmed, or from before a Clear) gets the rule above.
+      const anchor = t.re === undefined ? null : rows(sql, `SELECT at FROM chat_log WHERE role = 'user' AND nonce = ? ORDER BY seq DESC LIMIT 1;`, t.re)[0];
+      const newest = anchor
+        ? Math.max(anchor.at, rows(sql, `SELECT max(at) AS at FROM chat_log WHERE role <> 'user';`)[0]?.at ?? 0)
+        : rows(sql, `SELECT max(at) AS at FROM chat_log WHERE seq IS NOT ?;`, typedSeq)[0]?.at ?? 0;
       const at = Math.max(Math.min(t.at, now), Math.min(newest, now));
       // floor.check, as for the person's own message: a crisis exchange is never stored in the pod (the pod's own safety lines are not either);
       // the person saw BasalMind's lines live. checkReply would be wrong here: BasalMind's help lines carry links (211.org) and would be dropped.
@@ -57,9 +63,11 @@ export function takeBetween(ctx, sql, between, floor, now, typedSeq = null) {
 }
 
 // The person's own message, at Send, in their own pod (FRAME-CONTRACT v2). -> its seq.
-export function logUser(sql, text, at) {
+// nonce: the one-time number the pod minted for this Send (FRAME-CONTRACT v2), kept on the person's own row so a later BasalMind reply can be placed
+// under the message it answers (takeBetween, BL#22546). A random number, not person data; it goes when the row goes (Clear chat, trim, reconcile).
+export function logUser(sql, text, at, nonce = null) {
   ensureChat(sql);
-  const seq = rows(sql, `INSERT INTO chat_log (role, text, at) VALUES ('user', ?, ?) RETURNING seq;`, text, at)[0].seq;
+  const seq = rows(sql, `INSERT INTO chat_log (role, text, at, nonce) VALUES ('user', ?, ?, ?) RETURNING seq;`, text, at, nonce)[0].seq;
   trimLog(sql);
   return seq;
 }
@@ -91,6 +99,7 @@ export function ensureChat(sql) {
   sql(`CREATE TABLE IF NOT EXISTS chat_state (id INTEGER PRIMARY KEY CHECK (id = 1), session_id TEXT NOT NULL, ai_line_at INTEGER, day TEXT, turns INTEGER NOT NULL DEFAULT 0, neurons INTEGER NOT NULL DEFAULT 0) STRICT;`);
   // BasalMind's own id for a basalmind row (the core reply's say_id, the between id), so the frame can drop the live bubble it drew for it.
   if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_log') WHERE name = 'bid';`).length) sql(`ALTER TABLE chat_log ADD COLUMN bid TEXT;`);
+  if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_log') WHERE name = 'nonce';`).length) sql(`ALTER TABLE chat_log ADD COLUMN nonce TEXT;`);      // BL#22546
   if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_state') WHERE name = 'cleared_at';`).length) sql(`ALTER TABLE chat_state ADD COLUMN cleared_at INTEGER;`);
 }
 

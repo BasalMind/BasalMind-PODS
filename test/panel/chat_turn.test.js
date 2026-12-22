@@ -353,6 +353,79 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     const idx = (text) => rows.findIndex((t) => t.text === text);
     expect(idx("Backdated.")).toBeGreaterThan(idx("first, mine"));
   });
+  describe("re: each BasalMind reply under the message it answered (BL#22546)", () => {
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    // The person types Q1, Q2, Q3 in the pod's box; BasalMind keeps all three (no own-AI turn). Each answer is stamped either right after its own
+    // question (in time) or late (after the next question was typed). They all reach the pod only with Q4, the next own-AI turn.
+    async function stepIns(late = false) {
+      const qs = [];
+      for (const text of ["Q1 soup?", "Q2 bread?", "Q3 salad?"]) {
+        const nonce = nonceOf();
+        expect((await intent({ nonce, text })).status).toBe(200);
+        await tick();
+        qs.push({ text, nonce, answered: ms() });
+        await tick();
+      }
+      const after = ms();
+      await tick();
+      return qs.map((q, i) => ({ ...said(`core-turn-0${i + 1}00000`, "A" + (i + 1), late ? after + i : q.answered), re: q.nonce }));
+    }
+    const order = async () => (await log()).map((t) => t.text);
+    it("answers that came before the next question: Q1 A1 Q2 A2 Q3 A3, on reload and in the model's history", async () => {
+      await turn("Q4 and dinner?", { extra: { between: await stepIns() } });
+      expect(await order()).toEqual(["Q1 soup?", "A1", "Q2 bread?", "A2", "Q3 salad?", "A3", "Q4 and dinner?", reply]);
+      const hist = sent[0][1].messages.slice(1).map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+      const at = (s) => hist.indexOf(s);
+      expect([at("Q1 soup?"), at("A1"), at("Q2 bread?"), at("A2"), at("Q3 salad?"), at("A3"), at("Q4 and dinner?")].every((v, i, a) => v >= 0 && (i === 0 || v > a[i - 1])), hist).toBe(true);
+    });
+    it("answers that came late stay chronological (after the later questions), in their own order", async () => {
+      await turn("Q4 and dinner?", { extra: { between: await stepIns(true) } });
+      expect(await order()).toEqual(["Q1 soup?", "Q2 bread?", "Q3 salad?", "A1", "A2", "A3", "Q4 and dinner?", reply]);
+    });
+    it("several replies to one message keep their own order", async () => {
+      const n = nonceOf();
+      expect((await intent({ nonce: n, text: "Q1 soup?" })).status).toBe(200);
+      const t0 = ms();
+      await tick();
+      await turn("Q2 thanks", { extra: { between: [{ ...said("core-turn-0700000-a1", "first", t0 + 1), re: n }, { ...said("core-turn-0700000-a2", "second", t0 + 2), re: n }] } });
+      expect(await order()).toEqual(["Q1 soup?", "first", "second", "Q2 thanks", reply]);
+    });
+    it("never above the message it names, nor above a reply already later in the log, nor after now", async () => {
+      const n = nonceOf();
+      expect((await intent({ nonce: n, text: "Q1 soup?" })).status).toBe(200);
+      await tick();
+      await turn("Q2 own AI");      // the pod's own reply now sits later than Q1
+      await tick();
+      await turn("Q3 again", { extra: { between: [{ ...said("core-turn-0800000", "Backdated.", 1000), re: n }, { ...said("core-turn-0900000", "Future.", ms() + 10000), re: n }] } });
+      const rows = await log();
+      expect(rows.map((t) => t.text)).toEqual(["Q1 soup?", "Q2 own AI", reply, "Backdated.", "Q3 again", "Future.", reply]);
+      expect(rows[5].at).toBeLessThanOrEqual(rows[6].at);      // "Future." is clamped to the turn's own time: never after the reply it came with
+    });
+    it("trusts only nonces this pod logged: unknown, cleared or never typed here = the old rule (under the newest row)", async () => {
+      const old = nonceOf();
+      expect((await intent({ nonce: old, text: "before clear" })).status).toBe(200);
+      expect((await call("/panel/api/chat/clear", { token, body: {} })).json).toEqual({ ok: true });
+      expect((await intent({ nonce: nonceOf(), text: "Q1 soup?" })).status).toBe(200);
+      await tick();
+      const t = ms();
+      await tick();
+      expect((await intent({ nonce: nonceOf(), text: "Q2 bread?" })).status).toBe(200);
+      await turn("Q3", { extra: { between: [{ ...said("core-turn-1000000", "A for a cleared one", t), re: old }, { ...said("core-turn-1100000", "A for a stranger", t + 1), re: nonceOf() }] } });
+      expect(await order()).toEqual(["Q1 soup?", "Q2 bread?", "A for a cleared one", "A for a stranger", "Q3", reply]);
+    });
+    it("a malformed re refuses the turn; the nonce lives on the person's own row only and goes with Clear chat", async () => {
+      for (const re of ["short", 7, null, "A".repeat(23)]) expect(await turn("hello", { extra: { between: [{ ...said("core-turn-1200000", "x"), re }] } })).toEqual({ status: "refused" });
+      const n = nonceOf();
+      expect((await intent({ nonce: n, text: "mine" })).status).toBe(200);
+      await inRoot((sql) => {
+        expect([...sql(`SELECT role, nonce FROM chat_log WHERE nonce IS NOT NULL;`)].map((r) => ({ ...r }))).toContainEqual({ role: "user", nonce: n });
+        expect([...sql(`SELECT count(*) AS c FROM chat_log WHERE role <> 'user' AND nonce IS NOT NULL;`)][0].c).toBe(0);
+      });
+      expect((await log()).every((t) => !("nonce" in t))).toBe(true);      // never shown to the page
+      expect((await call("/panel/api/chat/clear", { token, body: {} })).json).toEqual({ ok: true });
+      await inRoot((sql) => expect([...sql(`SELECT count(*) AS c FROM chat_log WHERE nonce IS NOT NULL;`)][0].c).toBe(0));
+    });
+  });
   it("a BasalMind reply dated in the future sorts no later than the turn it came with", async () => {
     await turn("hello", { extra: { between: [said("core-turn-0009", "Soon.", ms() + 10000)] } });
     const rows = await log();

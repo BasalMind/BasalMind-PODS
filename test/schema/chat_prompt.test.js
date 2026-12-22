@@ -1,6 +1,6 @@
 // Own-AI chat: the prompt keeps its start unchanged from turn to turn, and a person's text stays data.
 import { describe, it, expect } from "vitest";
-import { CONTEXT_CHARS, HISTORY_CHARS, HISTORY_MAX, HISTORY_STEP, PASSAGES_MAX, PASSAGE_CHARS, TURN_CHARS, buildMessages, data, historyWindow, newSessionId, readAnswer, runArgs } from "../../src/chat_prompt.js";
+import { BASALMIND_CHARS, CONTEXT_CHARS, HISTORY_CHARS, HISTORY_MAX, HISTORY_STEP, PASSAGES_MAX, PASSAGE_CHARS, TURN_CHARS, buildMessages, data, historyWindow, newSessionId, readAnswer, runArgs } from "../../src/chat_prompt.js";
 import { CHAT_DATA } from "../../src/chat_rules_data.js";
 
 const bundle = { system: "You are Basal.", capabilities: "Meal ideas", name: "Sam", memory: null, leaveOut: ["Shellfish"], model: "@cf/x/y", maxTokens: 1024, thinkingOff: false, reasoningEffort: null };
@@ -95,5 +95,25 @@ describe("the model call", () => {
     expect(readAnswer({ response: "Hi", usage: { prompt_tokens: 9 } })).toEqual({ text: "Hi", usage: { input: 9, output: null, cached: null } });
     expect(readAnswer({ choices: [{ message: { content: null, reasoning_content: "secret" } }] }).text).toBe("");
     expect(readAnswer(null)).toEqual({ text: "", usage: { input: null, output: null, cached: null } });
+  });
+});
+
+describe("BasalMind's rows in the model's history (BL#22546)", () => {
+  const row = (seq, role, text) => ({ seq, role, text, at: 1000 + seq });
+  it("each is a quoted block at its place in the thread, on the person's side, never a turn of its own", () => {
+    const m = build({ passages: [], turns: [row(1, "user", "Q1"), row(2, "basalmind", "A1"), row(3, "user", "Q2"), row(4, "assistant", "R2"), row(5, "basalmind", "A2 late")] });
+    expect(m.map((x) => x.role)).toEqual(["system", "user", "assistant", "user"]);
+    const label = CHAT_DATA.blocks.basalmind_said;
+    expect(m[1].content).toBe(`Q1\n\n=== ${label} ===\nA1\n=== END ${label} ===\n\nQ2`);
+    expect(m[3].content.startsWith(`=== ${label} ===\nA2 late\n=== END ${label} ===\n\n`)).toBe(true);
+    expect(m[3].content.split(`=== ${label} ===`)).toHaveLength(2);      // no second copy in the tail
+  });
+  it("together they stay within BASALMIND_CHARS; the newest are kept", () => {
+    const rows = [row(1, "user", "Q1"), ...Array.from({ length: 6 }, (_, i) => row(2 + i, "basalmind", String(i).repeat(TURN_CHARS)))];
+    const all = JSON.stringify(build({ passages: [], turns: rows }));
+    expect(all).toContain("5".repeat(TURN_CHARS));
+    expect(all).not.toContain("0".repeat(10));
+    const kept = rows.slice(1).map((r) => (all.match(new RegExp(r.text[0], "g")) || []).length).reduce((a, b) => a + b, 0);
+    expect(kept).toBeLessThanOrEqual(BASALMIND_CHARS + 50);
   });
 });
