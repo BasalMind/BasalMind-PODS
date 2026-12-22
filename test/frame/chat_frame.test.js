@@ -287,6 +287,53 @@ describe("what my AI reads", () => {
   });
 });
 
+describe("report this answer", () => {
+  async function answered() {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: SECRET, ai_line: null });
+    type("my question");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+  }
+  const LINE = "Send this answer and your question to BasalMind so we can fix it. We keep it for 30 days and use it only to improve how your Cloudflare AI is set up. We never use it to train AI models.";
+  const open = () => dom.app.find((n) => n.className.includes("report-open"));
+  it("shows exactly what would be sent with the approved line, and posts NOTHING until Send", async () => {
+    await answered();
+    const before = out().length;
+    open().click();
+    expect($("report-line").text()).toBe(LINE);
+    expect($("report-question").text()).toBe("my question");
+    expect($("report-answer").text()).toBe(SECRET);
+    expect(out().length).toBe(before);
+    $("report-cancel").click();
+    expect(out().length).toBe(before);
+    expect($("report-send")).toBeNull();
+  });
+  it("Send posts one report of that answer and question, nothing else, and not twice", async () => {
+    await answered();
+    open().click();
+    $("report-send").click();
+    $("report-send")?.click();
+    const reports = out().filter((m) => m.type === "report");
+    expect(reports.length).toBe(1);
+    expect(reports[0]).toEqual({ type: "report", turn_id: "turn-00000001", question: "my question", answer: SECRET });
+    expect(ChatFrameOut.safeParse(reports[0]).success).toBe(true);
+  });
+  it("offers no report on the pod's older log lines or on BasalMind's lines, and a lock closes an open panel", async () => {
+    await answered();
+    expect(dom.app.find((n) => n.className.includes("report-open"))).not.toBeNull();
+    let n = 0;
+    dom.app.walk((x) => { if (x.className.includes("report-open")) n++; });
+    expect(n).toBe(1);      // only the one answer from this session, not "earlier answer"
+    open().click();
+    $("lock").click();
+    await tick();
+    expect($("report-send")).toBeNull();
+  });
+});
+
 describe("the closed shapes", () => {
   it("takes only exact inbound shapes, with a string turn_id", async () => {
     const { parseIn } = await import("../../panel/chat_view.js");
@@ -321,6 +368,6 @@ describe("every message the frame ever posts is one the schema allows", () => {
     await tick();
     expect(out().length).toBeGreaterThan(0);
     for (const m of out()) expect(ChatFrameOut.safeParse(m).success, JSON.stringify(m)).toBe(true);
-    for (const m of out()) expect(["submit", "fallback", "open_read_mode"]).toContain(m.type);
+    for (const m of out()) expect(["submit", "fallback", "open_read_mode", "report"]).toContain(m.type);
   });
 });

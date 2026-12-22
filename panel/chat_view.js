@@ -8,6 +8,8 @@ const isStr = (v, min, max) => typeof v === "string" && v.length >= min && v.len
 export const TURN_TIMEOUT_MS = 40_000;      // longer than the pod's own limit for the model
 export const CORE_WAIT_MS = 60_000;      // how long the frame waits for BasalMind to answer or hand the turn over before it says so
 export const TEXT_MAX = 4000;
+export const REPORT_ANSWER_MAX = 12000;
+export const REPORT_LINE = "Send this answer and your question to BasalMind so we can fix it. We keep it for 30 days and use it only to improve how your Cloudflare AI is set up. We never use it to train AI models.";
 export const SAY_MAX = 4000;
 export const ITEMS_MAX = 200;
 const SHAPES = {
@@ -27,7 +29,7 @@ export function parseIn(d) {
 export function makeChat(d) {
   const { el, btn } = d;
   const setTimer = d.setTimer || ((f, ms) => setTimeout(f, ms)), clearTimer = d.clearTimer || ((t) => clearTimeout(t));
-  let items = [], held = null, loaded = false, loadFailed = false, busy = false, running = false, waiting = null, fail = null, clearing = false, error = "", gen = 0;
+  let reporting = null, items = [], held = null, loaded = false, loadFailed = false, busy = false, running = false, waiting = null, fail = null, clearing = false, error = "", gen = 0;
   const seen = new Set();
 
   const post = (path, body, timeout) => d.api(path, { body, auth: true, ...(timeout ? { timeout } : {}) });
@@ -114,7 +116,7 @@ export function makeChat(d) {
     busy = false;
     const status = r ? r.status : "unavailable";
     if (status === "reply" && typeof r.text === "string" && r.text) {
-      push({ who: "ai", text: r.text });
+      push({ who: "ai", text: r.text, turn_id: m.turn_id, question: w.text });
       if (r.ai_line) push({ who: "ai", text: r.ai_line });
     } else if (status === "safety" && Array.isArray(r.lines) && r.lines.length) {
       push({ who: "ai", text: r.lines.join("\n"), help: true });
@@ -166,6 +168,7 @@ export function makeChat(d) {
       await post("/panel/api/chat/clear", {});
       if (g !== gen) return;
       items = [];
+      reporting = null;
       fail = null;
       error = "";
     } catch (e) {
@@ -178,8 +181,24 @@ export function makeChat(d) {
   const line = (it) => {
     if (it.who === "note") return el("p", { class: "chat-note", text: it.text });
     const who = it.who === "me" ? "Me" : it.who === "basalmind" ? "BasalMind" : "Your Cloudflare AI";
-    return el("div", { class: "turn turn-" + it.who, role: it.help ? "alert" : null }, el("span", { class: "who", text: who }), el("p", { class: "turn-text", text: it.text }));
+    const reportable = it.who === "ai" && it.turn_id && it.question && it.text.length <= REPORT_ANSWER_MAX && it.question.length <= TEXT_MAX;
+    return el("div", { class: "turn turn-" + it.who, role: it.help ? "alert" : null }, el("span", { class: "who", text: who }), el("p", { class: "turn-text", text: it.text }),
+      reportable && reporting !== it ? btn("Report this answer", () => { reporting = it; d.render(); }, "link", { class: "link report-open" }) : null);
   };
+  // What a report would send, shown in full first. Only Send posts anything.
+  const reportPanel = () => el("div", { class: "turn turn-note report", role: "group", "aria-label": "Report this answer" },
+    el("p", { class: "turn-text", id: "report-line", text: REPORT_LINE }),
+    el("span", { class: "who", text: "Your question" }), el("p", { class: "turn-text", id: "report-question", text: reporting.question }),
+    el("span", { class: "who", text: "The answer" }), el("p", { class: "turn-text", id: "report-answer", text: reporting.text }),
+    el("div", { class: "row" }, btn("Send", () => sendReport(), "primary", { id: "report-send" }), btn("Cancel", () => { reporting = null; d.render(); }, "link", { id: "report-cancel" })));
+  function sendReport() {
+    const it = reporting;
+    if (!it || !d.unlocked()) return;
+    reporting = null;
+    d.send({ type: "report", turn_id: it.turn_id, question: it.question, answer: it.text });
+    push({ who: "note", text: "Sent to BasalMind." });
+    d.render();
+  }
 
   return {
     open, submit, turn, say, rules, clear, askBasalMind, tryAgain,
@@ -188,7 +207,7 @@ export function makeChat(d) {
     thread() {
       const list = el("div", { class: "thread", id: "thread", role: "log", "aria-live": "polite" });
       if (loaded && !items.length && !busy && !fail) list.append(el("p", { class: "chat-note", text: "Your Cloudflare AI answers here." }));
-      for (const it of items) list.append(line(it));
+      for (const it of items) { list.append(line(it)); if (reporting === it) list.append(reportPanel()); }
       if (busy && !fail) list.append(el("div", { class: "turn turn-ai" }, el("span", { class: "who", text: running ? "Your Cloudflare AI" : "BasalMind" }), el("span", { class: "dots", role: "status", "aria-label": running ? "Your Cloudflare AI is answering" : "Sending" }, el("i"), el("i"), el("i"))));
       if (fail) {
         list.append(el("div", { class: "turn turn-note" }, el("p", { class: "turn-text", text: "Your Cloudflare AI could not answer." }),
@@ -214,6 +233,7 @@ export function makeChat(d) {
       loaded = loadFailed = running = clearing = false;
       fail = null;
       error = "";
+      reporting = null;
       seen.clear();
     },
     status: () => ({ busy, waiting: waiting !== null, fail: fail !== null, loaded, loadFailed, held, items: items.length }),

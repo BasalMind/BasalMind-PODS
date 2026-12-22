@@ -59,6 +59,7 @@ const TurnId = () => z.string().check(z.regex(/^[A-Za-z0-9_-]{8,64}$/));
 const Held = () => z.nullable(z.string().check(z.regex(/^[0-9a-f]{64}$/)));
 export const SAY_MAX = 4000;
 export const TEXT_MAX = 4000;
+export const REPORT_ANSWER_MAX = 12000;
 
 // BasalMind's page -> the chat frame: the signed hand-off, the signed rule file, sign-out, and `say`: one reply of BasalMind's own, shown and forgotten (display-only: never stored, never
 // given to the model, never able to change or delete pod state). There is no "clear", no "show" and no way to draw a line as the person.
@@ -76,4 +77,6 @@ export const ChatFrameOut = z.union([
   z.strictObject({ type: z.literal("submit"), nonce: z.string().check(z.regex(/^[A-Za-z0-9_-]{22}$/)), text: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)), held: Held() }),
   z.strictObject({ type: z.literal("fallback"), text: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)) }),
   z.strictObject({ type: z.literal("open_read_mode") }),
+//   report    : "Send" on the report panel, which showed the person exactly this answer and question first. One answer per message, never automatic, never batched.
+  z.strictObject({ type: z.literal("report"), turn_id: TurnId(), question: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)), answer: z.string().check(z.minLength(1), z.maxLength(REPORT_ANSWER_MAX)) }),
 ]);

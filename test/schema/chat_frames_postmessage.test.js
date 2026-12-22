@@ -1,7 +1,7 @@
 // FRAME-CONTRACT.md v2: the exact members of each own-AI chat message union. The frame may send BasalMind's page only what the person's own tap causes; no member carries a reply,
 // a size, a state or a timing. A new message type needs a deliberate change here.
 import { describe, it, expect } from "vitest";
-import { ChatIn, ChatFrameOut, SAY_MAX, TEXT_MAX } from "../../schema/postmessage.js";
+import { ChatIn, ChatFrameOut, SAY_MAX, TEXT_MAX, REPORT_ANSWER_MAX } from "../../schema/postmessage.js";
 import { chatFrameAttributes, readModeTopLevelUrl, acceptChatMessage, postToChat, CHAT_FRAME_SANDBOX } from "../../schema/host.js";
 
 const ORIGIN = "https://pod.example.workers.dev";
@@ -20,8 +20,8 @@ describe("the closed unions", () => {
     expect(keys(ChatIn)).toEqual({ turn: ["payload", "signature", "turn_id"], rules: ["file"], lock: [], say: ["text"] });
   });
   it("out of the frame: submit, fallback, open_read_mode only. No done, no ready, no state, no height, no error.", () => {
-    expect(types(ChatFrameOut)).toEqual(["fallback", "open_read_mode", "submit"]);
-    expect(keys(ChatFrameOut)).toEqual({ submit: ["held", "nonce", "text"], fallback: ["text"], open_read_mode: [] });
+    expect(types(ChatFrameOut)).toEqual(["fallback", "open_read_mode", "report", "submit"]);
+    expect(keys(ChatFrameOut)).toEqual({ submit: ["held", "nonce", "text"], fallback: ["text"], open_read_mode: [], report: ["answer", "question", "turn_id"] });
     for (const bad of [{ type: "done", turn_id: T, answered: true }, { type: "height", px: 32 }, { type: "bubble_height", px: 56, turn_id: T }, { type: "state", state: "locked" }, { type: "ready", held: null }, { type: "error" }]) expect(ChatFrameOut.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
   it("the only words that can leave are the ones the person typed (bounded), and nothing else carries any field with a reply", () => {
@@ -31,6 +31,14 @@ describe("the closed unions", () => {
     expect(ChatFrameOut.safeParse({ type: "submit", nonce: NONCE, text: "hi", held: null, extra: 1 }).success).toBe(false);
     expect(ChatFrameOut.safeParse({ type: "fallback", text: "hi", reason: "quota" }).success).toBe(false);
     expect(ChatFrameOut.safeParse({ type: "open_read_mode", mode: "all_but_off_limits" }).success).toBe(false);
+  });
+});
+
+describe("report", () => {
+  it("is one answer and one question, bounded", () => {
+    const ok = { type: "report", turn_id: T, question: "q", answer: "a" };
+    expect(ChatFrameOut.safeParse(ok).success).toBe(true);
+    for (const bad of [{ ...ok, answer: "x".repeat(REPORT_ANSWER_MAX + 1) }, { ...ok, question: "x".repeat(TEXT_MAX + 1) }, { ...ok, answers: [] }, { ...ok, all: true }, { type: "report", turn_id: T, question: "q" }]) expect(ChatFrameOut.safeParse(bad).success).toBe(false);
   });
 });
 
