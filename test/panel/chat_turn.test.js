@@ -7,7 +7,7 @@ import { importSeed } from "../log_builder.js";
 import { bytesToBase64Url, sha256Hex } from "../../src/encoding.js";
 import { MAX_PAYLOAD_BYTES, TYPE } from "../../src/chat_handoff.js";
 import { DAILY_CHARS } from "../../src/journal_smart.js";
-import { chatTurn, DAILY_NEURONS, DAILY_TURNS, ensureChat, LOG_MAX } from "../../src/chat_turn.js";
+import { BASALMIND_MAX, chatTurn, DAILY_NEURONS, DAILY_TURNS, ensureChat, LOG_MAX } from "../../src/chat_turn.js";
 import { dumpTables } from "../../src/export.js";
 
 const root = () => env.POD_ROOT.get(env.POD_ROOT.idFromName("pod-root"));
@@ -17,10 +17,10 @@ let token, sent, reply, hook;
 
 const bundle = { system: "You are Basal.", capabilities: "", name: "Sam", leave_out: ["Shellfish"], adult: true, model: "@cf/mistralai/mistral-small-3.1-24b-instruct", max_tokens: 1024, memory: null, neurons_per_m: { input: 31876, output: 50488 } };
 async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = true, ai = false, turn_id = uuid(), extra = {}, register = true } = {}) {
-  if (register && extra.nonce === undefined) {      // as the pod frame does: the typed words' hash is registered first (FRAME-CONTRACT v2)
+  if (register && extra.intent === undefined) {      // as the pod frame does: the typed words' hash is registered first (FRAME-CONTRACT v2)
     const nonce = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
     const r = await call("/panel/api/chat/intent", { token, body: { nonce, text: message } });
-    if (r.status === 200) extra = { ...extra, nonce };
+    if (r.status === 200) extra = { ...extra, intent: nonce };
     else if (r.status !== 401) throw new Error(`intent registration failed: ${r.status}`);      // fail loudly (R1); 401 = a test of the locked pod
   }
   const text = JSON.stringify(bundle), now = Math.floor(Date.now() / 1000);
@@ -29,7 +29,7 @@ async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = t
 }
 const nonceOf = () => bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
 const intent = (body) => call("/panel/api/chat/intent", { token, body });
-const send = async (message, nonce) => (await call("/panel/api/chat/turn", { token, body: await handoff(message, { register: false, extra: nonce === undefined ? {} : { nonce } }) })).json;
+const send = async (message, nonce) => (await call("/panel/api/chat/turn", { token, body: await handoff(message, { register: false, extra: nonce === undefined ? {} : { intent: nonce } }) })).json;
 const turn = async (message, o) => (await call("/panel/api/chat/turn", { token, body: await handoff(message, o) })).json;
 const log = async () => (await call("/panel/api/chat/log", { method: "GET", token })).json.turns;
 const write = async (op, facet = "journal") => { const r = await call(`/panel/api/facet/${facet}/ops`, { token, body: { receipt_id: uuid(), mode: "marked_only", ops: [op] } }); expect(r.status).toBe(200); return r.json.receipt_id; };
@@ -320,6 +320,24 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     await turn("hello", { extra: { between: [said("core-turn-0007", crisis), said("core-turn-0008", money)] } });
     expect((await log()).filter((t) => t.role === "basalmind").map((t) => t.text)).toEqual([money]);
   });
+  it("BasalMind cannot push the person's own history out: its rows are kept and counted apart (R2 LOW 1)", async () => {
+    await turn("my first message");
+    for (let i = 0; i < 7; i++) {
+      await turn("more " + i, { extra: { between: Array.from({ length: 8 }, (_, j) => said(`core-turn-1${i}${j}0000`, `BasalMind line ${i}-${j}`)) } });
+    }
+    const rows = await log();
+    expect(rows.filter((t) => t.role === "basalmind")).toHaveLength(BASALMIND_MAX);
+    expect(rows.some((t) => t.text === "my first message")).toBe(true);
+    const m = sent.at(-1)[1].messages;
+    expect(JSON.stringify(m)).toContain("my first message");      // the person's history window is not used up by BasalMind's lines
+  });
+  it("BasalMind cannot backdate a line above the person's earlier words (R2 LOW 2)", async () => {
+    await turn("first, mine");
+    await turn("second, mine", { extra: { between: [said("core-turn-0060", "Backdated.", 1000)] } });
+    const rows = await log();
+    const idx = (text) => rows.findIndex((t) => t.text === text);
+    expect(idx("Backdated.")).toBeGreaterThan(idx("first, mine"));
+  });
   it("a BasalMind reply dated in the future sorts no later than the turn it came with", async () => {
     await turn("hello", { extra: { between: [said("core-turn-0009", "Soon.", ms() + 10000)] } });
     const rows = await log();
@@ -342,7 +360,7 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     for (const extra of [{ between: [said("x", "hi")] }, { between: many }, { between: [said("core-turn-0030", "x".repeat(801))] }, { between: total },
       { between: [said("core-turn-0031", "   ")] }, { between: [said("core-turn-0032", "hi", ms() + 3600 * 1000)] }, { between: "not a list" },
       { context: "free text" }, { context: { connected: ["Bad Name"] } }, { context: { local_hour: 24 } }, { context: { local_date: "2026-13-01" } }, { context: { note: "x" } },
-      { nonce: "not-22-chars" }]) {
+      { intent: "not-22-chars" }, { nonce: "A".repeat(22) }, { audience: "x" }, { pod_did: "x" }]) {
       expect(await turn("hello", { extra })).toEqual({ status: "refused" });
     }
     expect(sent).toHaveLength(0);
@@ -357,7 +375,7 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     const between = Array.from({ length: 8 }, (_, i) => said("core-turn-004" + i, "\u65e5".repeat(500)));      // 3 bytes each: 12000 bytes
     const context = { connected: Array.from({ length: 12 }, () => "google_calendar"), local_date: "2026-12-22", local_hour: 9 };
     const sized = async (message) => {
-      const body = await handoff(message, { register: false, extra: { between, context, nonce: "A".repeat(22) } });
+      const body = await handoff(message, { register: false, extra: { between, context, intent: "A".repeat(22) } });
       return Uint8Array.from(atob(body.payload.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).length;
     };
     let k = 4000, pad = 0;
@@ -368,12 +386,12 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     expect(message.length).toBeLessThanOrEqual(8000);
     const n = nonceOf();
     expect((await intent({ nonce: n, text: message })).status).toBe(200);
-    const r = await call("/panel/api/chat/turn", { token, body: await handoff(message, { register: false, extra: { between, context, nonce: n } }) });
+    const r = await call("/panel/api/chat/turn", { token, body: await handoff(message, { register: false, extra: { between, context, intent: n } }) });
     expect(r.status).toBe(200);
     expect(r.json.status).toBe("reply");
     const m2 = nonceOf();
     expect((await intent({ nonce: m2, text: message + "a" })).status).toBe(200);
-    expect((await call("/panel/api/chat/turn", { token, body: await handoff(message + "a", { register: false, extra: { between, context, nonce: m2 } }) })).json).toEqual({ status: "refused" });
+    expect((await call("/panel/api/chat/turn", { token, body: await handoff(message + "a", { register: false, extra: { between, context, intent: m2 } }) })).json).toEqual({ status: "refused" });
   }, 40000);
 });
 
@@ -420,8 +438,8 @@ describe("a turn is answered only for words typed in the pod's own box (intent, 
   it("a need_bundle answer keeps the intent for the retry with the bundle", async () => {
     const n = nonceOf();
     expect((await intent({ nonce: n, text: "hello" })).status).toBe(200);
-    expect((await call("/panel/api/chat/turn", { token, body: await handoff("hello", { register: false, withBundle: false, extra: { nonce: n } }) })).json).toEqual({ status: "need_bundle" });
-    expect((await call("/panel/api/chat/turn", { token, body: await handoff("hello", { register: false, extra: { nonce: n } }) })).json.status).toBe("reply");
+    expect((await call("/panel/api/chat/turn", { token, body: await handoff("hello", { register: false, withBundle: false, extra: { intent: n } }) })).json).toEqual({ status: "need_bundle" });
+    expect((await call("/panel/api/chat/turn", { token, body: await handoff("hello", { register: false, extra: { intent: n } }) })).json.status).toBe("reply");
   });
   it("Lock ends every open intent", async () => {
     const n = nonceOf();

@@ -115,7 +115,10 @@ export async function verifyHandoff(body, { publicKeys, origin, now, held = null
     if (typeof text !== "string" || (await sha256Hex(text)) !== doc.bundle_sha256) return null;
     const bundle = readBundle(text);
     if (!bundle) return null;
-    const nonce = doc.nonce === undefined ? null : doc.nonce;      // a turn naming no intent parses, and chat_turn.js refuses it (takeIntent)
+    // The signed field is `intent` (its value is the nonce the pod's box registered). Never `nonce`: that key, `audience` and `pod_did` are how the
+    // OTHER documents this key signs are recognised (core pod_registry_authority._OTHER_DOCUMENT_KEYS); a turn carrying one is refused.
+    if (["nonce", "audience", "pod_did"].some((k) => Object.hasOwn(doc, k))) return null;
+    const nonce = doc.intent === undefined ? null : doc.intent;      // a turn naming no intent parses, and chat_turn.js refuses it (takeIntent)
     if (nonce !== null && (typeof nonce !== "string" || !NONCE_RE.test(nonce))) return null;
     const between = readBetween(doc.between, now);
     const context = readContext(doc.context);

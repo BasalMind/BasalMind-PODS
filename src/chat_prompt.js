@@ -54,13 +54,24 @@ export function contextText(context) {
   return lines.join("\n");
 }
 
+// The history the model is shown: the window is counted on the person's and this AI's turns only (BasalMind's rows never use it up, R2 LOW 1);
+// BasalMind's rows go with it when they fall inside it (at or after its first turn), at most BASALMIND_SHOWN.
+export const BASALMIND_SHOWN = 8;
+export function windowTurns(turns) {
+  const window = historyWindow(turns.filter((t) => t.role !== "basalmind"));
+  const from = window.length ? window[0] : null;
+  const inside = (t) => !from || (from.at !== undefined && t.at !== undefined ? t.at >= from.at : t.seq >= from.seq);
+  const said = turns.filter((t) => t.role === "basalmind" && inside(t)).slice(-BASALMIND_SHOWN);
+  return { window, said };
+}
+
 // turns: chat_log rows, oldest first. The person's and this AI's turns are chat messages; BasalMind's (role "basalmind") go ONLY into a quoted
 // data block in the tail, never as a turn of either side. Neighbours of one role are joined, so the roles always alternate.
 export function buildMessages({ bundle, turns = [], passages = [], message, context = null }) {
   const head = [bundle.system, block(LABEL.bundle, bundleText(bundle))];
   const shown = passages.slice(0, PASSAGES_MAX).map((p) => `[${p.kind === "plan" ? "plan" : `journal, ${data(p.day, 10)}`}] ${data(p.text, PASSAGE_CHARS)}`);
-  const window = historyWindow(turns);
-  const said = window.filter((t) => t.role === "basalmind").map((t) => data(t.text, TURN_CHARS));
+  const { window, said: saidRows } = windowTurns(turns);
+  const said = saidRows.map((t) => data(t.text, TURN_CHARS));
   const tail = [];
   const facts = contextText(context);
   if (facts) tail.push(block(CONTEXT_LABEL, facts));      // changes during a day: tail only, so the head stays cached
@@ -73,7 +84,7 @@ export function buildMessages({ bundle, turns = [], passages = [], message, cont
     if (out.length > 1 && last.role === role) last.content += "\n\n" + content;
     else out.push({ role, content });
   };
-  for (const t of window) if (t.role !== "basalmind") push(t.role === "assistant" ? "assistant" : "user", data(t.text, TURN_CHARS));
+  for (const t of window) push(t.role === "assistant" ? "assistant" : "user", data(t.text, TURN_CHARS));
   push("user", tail.join("\n\n"));
   return out;
 }

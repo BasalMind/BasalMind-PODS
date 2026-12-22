@@ -11,7 +11,7 @@ import { guardReply } from "./chat_reply_guard.js";
 import { ensureTurns, heldBundle, keepBundle, takeIntent, takeTurn, verifyHandoff } from "./chat_handoff.js";
 import { ensureRules, loadRules, PINNED, acceptRules } from "./chat_rules.js";
 import { makeChatFloor } from "./chat_floor.js";
-import { buildMessages, historyWindow, newSessionId, PASSAGES_MAX, readAnswer, runArgs } from "./chat_prompt.js";
+import { buildMessages, newSessionId, windowTurns, PASSAGES_MAX, readAnswer, runArgs } from "./chat_prompt.js";
 
 export const CHAT_FACETS = ["journal", "plans"];
 export const MODEL_TIMEOUT_MS = 30_000;
@@ -21,19 +21,30 @@ export const DAILY_TURNS = 150;                           // per UTC day, this p
 export const DAILY_NEURONS = 8_000;
 export const AI_LINE_EVERY_MS = 3 * 60 * 60 * 1000;      // "you are talking to AI" again after this long
 export const STATS_MAX = 200;                             // turns whose counts are kept, in this pod only: outcome, milliseconds, tokens; never words
-export const LOG_MAX = 400;                               // messages and replies kept; the oldest go first
+export const LOG_MAX = 400;                               // the person's messages and this AI's replies kept; the oldest go first
+export const BASALMIND_MAX = 40;                           // BasalMind's replies kept, counted apart: they can never push the person's own history out (R2 LOW 1)
+
+// The oldest go first, each kind within its own count.
+function trimLog(sql) {
+  sql(`DELETE FROM chat_log WHERE role <> 'basalmind' AND seq NOT IN (SELECT seq FROM chat_log WHERE role <> 'basalmind' ORDER BY seq DESC LIMIT ?);`, LOG_MAX);
+  sql(`DELETE FROM chat_log WHERE role = 'basalmind' AND seq NOT IN (SELECT seq FROM chat_log WHERE role = 'basalmind' ORDER BY seq DESC LIMIT ?);`, BASALMIND_MAX);
+}
 
 const rows = (sql, q, ...b) => [...sql(q, ...b)];
 
 // BasalMind's own replies in the same thread (between, chat_handoff.js) go into the history once each, as role "basalmind": never as the person's
 // words and never as this AI's. Only ones dated after the last Clear chat, only ones this pod has not seen (by id), and only ones the floor passes.
 // The person's own messages are never taken from BasalMind: this pod logged them itself when they pressed Send (logUser).
-export function takeBetween(ctx, sql, between, floor, now) {
+export function takeBetween(ctx, sql, between, floor, now, typedSeq = null) {
   if (!between || !between.length) return;
   const cleared = state(sql).cleared_at ?? 0;
   ctx.storage.transactionSync(() => {
     for (const t of between) {
-      const at = Math.min(t.at, now);      // signed by BasalMind, compared with this pod's clock: never after the reply this turn writes
+      // Signed by BasalMind, compared with this pod's clock: never after the reply this turn writes, and never before the newest row already
+      // here (R2 LOW 2: BasalMind cannot backdate a line above the person's own words). The message typed for THIS turn is left out of that
+      // floor, so BasalMind's answer to an earlier step-in still sorts above it.
+      const newest = rows(sql, `SELECT max(at) AS at FROM chat_log WHERE seq IS NOT ?;`, typedSeq)[0]?.at ?? 0;
+      const at = Math.max(Math.min(t.at, now), Math.min(newest, now));
       // floor.check, as for the person's own message: a crisis exchange is never stored in the pod (the pod's own safety lines are not either);
       // the person saw BasalMind's lines live. checkReply would be wrong here: BasalMind's help lines carry links (211.org) and would be dropped.
       if (at <= cleared || floor.check(t.text)) continue;
@@ -41,7 +52,7 @@ export function takeBetween(ctx, sql, between, floor, now) {
       sql(`INSERT INTO chat_log (role, text, at) VALUES ('basalmind', ?, ?);`, t.text, at);
     }
     sql(`DELETE FROM chat_between_seen WHERE rowid <= (SELECT max(rowid) FROM chat_between_seen) - ?;`, LOG_MAX * 4);
-    sql(`DELETE FROM chat_log WHERE seq <= (SELECT max(seq) FROM chat_log) - ?;`, LOG_MAX);
+    trimLog(sql);
   });
 }
 
@@ -49,7 +60,7 @@ export function takeBetween(ctx, sql, between, floor, now) {
 export function logUser(sql, text, at) {
   ensureChat(sql);
   const seq = rows(sql, `INSERT INTO chat_log (role, text, at) VALUES ('user', ?, ?) RETURNING seq;`, text, at)[0].seq;
-  sql(`DELETE FROM chat_log WHERE seq <= (SELECT max(seq) FROM chat_log) - ?;`, LOG_MAX);
+  trimLog(sql);
   return seq;
 }
 
@@ -198,15 +209,15 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   } catch (e) {
     return end({ status: "unavailable" }, {}, "marks");
   }
-  takeBetween(ctx, sql, turn.between, floor, started);
+  takeBetween(ctx, sql, turn.between, floor, started, typed.seq);
   const passages = await passagesFor(facet, turn.message);
   // The message itself was logged at Send (logUser): it goes in once, as this turn's message, not again as history.
-  const earlier = historyWindow(rows(sql, `SELECT seq, role, text FROM chat_log WHERE seq IS NOT ? ORDER BY at, seq;`, typed.seq));
+  const earlier = rows(sql, `SELECT seq, role, text, at FROM chat_log WHERE seq IS NOT ? ORDER BY at, seq;`, typed.seq);
   // Everything this reply could have drawn on: what it is shown now, and what the earlier replies it is shown were shown.
   const sources = new Map();
   const add = (s) => sources.set(key(s), s);
   for (const p of passages) add({ facet: p.facet, entry_id: p.entry_id, hash: p.hash });
-  const shown = new Set(earlier.map((t) => t.seq));
+  const shown = new Set(windowTurns(earlier).window.map((t) => t.seq));
   for (const s of rows(sql, `SELECT * FROM chat_log_sources;`)) if (shown.has(s.seq)) add({ facet: s.facet, entry_id: s.entry_id, hash: s.hash });
 
   const messages = buildMessages({ bundle: turn.bundle, turns: earlier, passages, message: turn.message, context: turn.context });
@@ -237,7 +248,7 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   ctx.storage.transactionSync(() => {
     const seq = rows(sql, `INSERT INTO chat_log (role, text, at) VALUES ('assistant', ?, ?) RETURNING seq;`, answer.text, now)[0].seq;
     for (const s of sources.values()) sql(`INSERT INTO chat_log_sources (seq, facet, entry_id, hash) VALUES (?, ?, ?, ?);`, seq, s.facet, s.entry_id, s.hash);
-    sql(`DELETE FROM chat_log WHERE seq <= (SELECT max(seq) FROM chat_log) - ?;`, LOG_MAX);
+    trimLog(sql);
     if (aiLine) sql(`UPDATE chat_state SET ai_line_at = ? WHERE id = 1;`, now);
   });
   return end({ status: "reply", text: answer.text, ai_line: aiLine ? floor.aiLine : null }, answer.usage);
