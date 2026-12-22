@@ -496,8 +496,13 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
     return { ok: true };
   }
 
-  async function confirmErase(s, assertion) {
-    await verifyPasskeyAssertion(assertion, "erase", "top-strict", s.credentialId);      // BL#22532: only the pod's own tab can delete (crossOrigin present AND false); a clickjacked delete is worse than a clickjacked read
+  // The tap is bound to the facet it was asked for (R2): a tap made for the journal cannot delete the plans, like the read mode binds its mode.
+  const eraseBind = (s, facet) => `${s.credentialId}|${facet}`;
+  async function beginErase(s, facet) {
+    return begin("erase", eraseBind(s, facet));
+  }
+  async function confirmErase(s, assertion, facet) {
+    await verifyPasskeyAssertion(assertion, "erase", "top-strict", eraseBind(s, facet));      // BL#22532: only the pod's own tab can delete (crossOrigin present AND false); a clickjacked delete is worse than a clickjacked read
   }
 
   // Download all my data (pod-export-1): a fresh passkey tap even while unlocked, and ONLY in the pod's own top-level tab (not BasalMind's frame: a page there could lay something over the tap).
@@ -562,6 +567,6 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
   return {
     meta, appendLog, verifyLogChain, noteCodeVersion, issueChallenge, checkChallenge,
     setupBegin, setupFinish, begin, unlockFinish, session, lock, ackSummary, verifyPasskeyAssertion,
-    listPasskeys, removePasskey, confirmErase, confirmExport, beginReadMode, confirmReadMode, addAssert, addFinish, status, grantFromEnv,
+    listPasskeys, removePasskey, beginErase, confirmErase, confirmExport, beginReadMode, confirmReadMode, addAssert, addFinish, status, grantFromEnv,
   };
 }

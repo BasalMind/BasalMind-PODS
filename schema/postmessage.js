@@ -43,7 +43,7 @@ export const PanelOut = z.union([
   z.strictObject({ type: z.literal("smart_search_ask"), nonce: z.uuid() }),
   z.strictObject({ type: z.literal("smart_search_off") }),
   z.strictObject({ type: z.literal("open_source"), id: Field() }),
-  z.strictObject({ type: z.literal("open_pod_tab"), facet: z.enum(["journal", "plans"]) }),
+  z.strictObject({ type: z.literal("open_pod_tab"), facet: z.enum(["journal", "plans", "health"]) }),      // the facets that have something to do in the pod's own tab (read mode, export, delete all): health joined with BL#22532
 ]);
 
 export const PanelIn = z.union([

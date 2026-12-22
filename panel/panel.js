@@ -101,6 +101,7 @@ function onShow(m) {
   if (!FACETS[m.facet]) return;
   if (QUIET_FACETS.includes(m.facet) && m.facet === S.facet && S.form) return;      // an unsaved entry is never dropped by the host asking again
   const changed = m.facet !== S.facet;
+  if (changed) { E.asking = false; E.error = ""; }      // a "delete all?" question about one facet never follows the person to another
   S.facet = m.facet;
   journal.reset();
   plans.reset();
@@ -354,7 +355,7 @@ const E = { asking: false, error: "" };
 const ERASE_COPY = {
   names: { plans: "plans", health: "health notes", journal: "journal entries" },
   button: (f) => "Delete all my " + (ERASE_COPY.names[f] || "entries"),
-  ask: (f) => "Delete all your " + (ERASE_COPY.names[f] || "entries") + "? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days. Your settings (for example what your Cloudflare AI may read) are kept.",
+  ask: (f) => "Delete all your " + (ERASE_COPY.names[f] || "entries") + "? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days. Your settings (for example what your Cloudflare AI may read) are kept. Your own chat messages that mention them stay; the AI replies built on them are removed.",
   yes: "Delete all",
   no: "Keep them",
   fail: "Nothing was deleted. Try again.",

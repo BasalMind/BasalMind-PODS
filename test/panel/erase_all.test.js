@@ -2,6 +2,7 @@
 // Erase is complete (items, edit history, Undo copies, receipts, derived data); the other facets and the person's settings are untouched; the person's own export carries nothing of it afterwards.
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
+import { PanelOut } from "../../schema/postmessage.js";
 import { call, setupPod, unlock, uuid, resetPod, assertion, PANEL_POD } from "./helpers.js";
 
 const store = (f) => env.FACET_STORE.get(env.FACET_STORE.idFromName(f));
@@ -84,6 +85,18 @@ describe.each(FACETS)("delete all of %s", (f) => {
   });
 });
 
+describe("a tap is bound to the facet it was made for (R2)", () => {
+  it.each([["journal", "plans"], ["plans", "health"], ["health", "journal"]])("a tap made for %s cannot delete %s", async (a, b) => {
+    const p = await ready();
+    await p.fill(a);
+    await p.fill(b);
+    const tapForA = await p.tap(a, TOP);
+    expect((await p.erase(b, tapForA)).status).toBeGreaterThanOrEqual(400);
+    expect(Object.values(await p.counts(b)).some((n) => n > 0), b).toBe(true);      // nothing of b was deleted
+    expect((await p.erase(a, tapForA)).status).toBe(200);      // the same tap still deletes the facet it was made for
+  });
+});
+
 describe("derived data", () => {
   it("erasing the journal also deletes its search vectors (a vector is derived from an entry's words)", async () => {
     const p = await ready();
@@ -111,7 +124,21 @@ describe("delete all and settings", () => {
   });
 });
 
+describe("the host message list", () => {
+  it("open_pod_tab accepts every facet that has something to do in the pod's own tab, including health, and nothing else", () => {
+    for (const facet of ["journal", "plans", "health"]) expect(PanelOut.safeParse({ type: "open_pod_tab", facet }).success, facet).toBe(true);
+    for (const facet of ["money", "memoir", "../x", ""]) expect(PanelOut.safeParse({ type: "open_pod_tab", facet }).success, facet).toBe(false);
+  });
+});
+
 describe("the panel page", () => {
+  it("clears an open delete-all question when the facet changes, and the ask says what stays and what goes", async () => {
+    const js = (await call("/assets/panel.js", { method: "GET" })).text;
+    expect(js).toMatch(/if \(changed\) \{ E\.asking = false; E\.error = ""; \}/);
+    expect(js).toContain("Your own chat messages that mention them stay; the AI replies built on them are removed.");
+    expect(js).toContain("Your settings (for example what your Cloudflare AI may read) are kept.");
+  });
+
   it("sends a framed pod to its own tab to delete, and the frame never starts an erase", async () => {
     const js = (await call("/assets/panel.js", { method: "GET" })).text;
     expect(js).toContain("To delete everything here, open your pod in its own tab.");
