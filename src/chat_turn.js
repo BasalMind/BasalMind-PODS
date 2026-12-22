@@ -49,7 +49,7 @@ export function takeBetween(ctx, sql, between, floor, now, typedSeq = null) {
       // the person saw BasalMind's lines live. checkReply would be wrong here: BasalMind's help lines carry links (211.org) and would be dropped.
       if (at <= cleared || floor.check(t.text)) continue;
       if (!rows(sql, `INSERT INTO chat_between_seen (id) VALUES (?) ON CONFLICT DO NOTHING RETURNING id;`, t.id).length) continue;
-      sql(`INSERT INTO chat_log (role, text, at) VALUES ('basalmind', ?, ?);`, t.text, at);
+      sql(`INSERT INTO chat_log (role, text, at, bid) VALUES ('basalmind', ?, ?, ?);`, t.text, at, t.id);      // bid: the frame drops its live bubble of the same id
     }
     sql(`DELETE FROM chat_between_seen WHERE rowid <= (SELECT max(rowid) FROM chat_between_seen) - ?;`, LOG_MAX * 4);
     trimLog(sql);
@@ -89,6 +89,8 @@ export function ensureChat(sql) {
   sql(`CREATE TRIGGER IF NOT EXISTS chat_log_deleted AFTER DELETE ON chat_log BEGIN DELETE FROM chat_log_sources WHERE seq = OLD.seq; END;`);
   sql(`CREATE TABLE IF NOT EXISTS chat_turn_stats (seq INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL, outcome TEXT NOT NULL, why TEXT, ms INTEGER NOT NULL, input INTEGER, cached INTEGER, output INTEGER) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS chat_state (id INTEGER PRIMARY KEY CHECK (id = 1), session_id TEXT NOT NULL, ai_line_at INTEGER, day TEXT, turns INTEGER NOT NULL DEFAULT 0, neurons INTEGER NOT NULL DEFAULT 0) STRICT;`);
+  // BasalMind's own id for a basalmind row (the core reply's say_id, the between id), so the frame can drop the live bubble it drew for it.
+  if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_log') WHERE name = 'bid';`).length) sql(`ALTER TABLE chat_log ADD COLUMN bid TEXT;`);
   if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_state') WHERE name = 'cleared_at';`).length) sql(`ALTER TABLE chat_state ADD COLUMN cleared_at INTEGER;`);
 }
 
@@ -117,7 +119,9 @@ export async function reconcile(sql, facet) {
 
 export async function readLog(sql, facet) {
   await reconcile(sql, facet);
-  return { turns: rows(sql, `SELECT seq, role, text, at FROM chat_log ORDER BY at, seq;`), held: heldBundle(sql)?.sha256 ?? null };
+  const turns = rows(sql, `SELECT seq, role, text, at, bid FROM chat_log ORDER BY at, seq;`)
+    .map(({ bid, ...t }) => (t.role === "basalmind" && bid ? { ...t, id: bid } : t));      // `id` only on BasalMind's rows (FRAME-CONTRACT say {id,text})
+  return { turns, held: heldBundle(sql)?.sha256 ?? null };
 }
 
 export function clearLog(ctx, sql, now = Date.now()) {

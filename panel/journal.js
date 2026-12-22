@@ -9,23 +9,30 @@ export const PAGE = 10;
 export const NOTE_NOT_STORED = "BasalMind does not store what you keep here. It is kept in your own pod, in your own Cloudflare account.";
 export const NOTE_SECURE = "You are in charge of keeping your Cloudflare account and your devices secure.";
 export const NOTE_SEARCH = "Search looks for your words, other forms of them and a few related words, on this device. It gives no advice.";      // DRAFT
-export const NOTE_SEARCH_SMART = "Search looks for your words on this device. With Smarter search on, the AI model in your own Cloudflare account also reads what you type and the entries you marked, to find matches by meaning. It gives no advice.";
+// DRAFT. Says which entries the model reads in the pod's CURRENT read mode (journal_smart.js reads the same view as chat): never "only the entries you marked"
+// when the mode is "all but off-limits" (orchestrator 12-22, FREEZE-WORDS).
+export const NOTE_SEARCH_SMART = {
+  marked_only: "Search looks for your words on this device. With Smarter search on, your Cloudflare AI also reads what you type and the entries you let it read, to find matches by meaning. It gives no advice.",
+  all_but_off_limits: "Search looks for your words on this device. With Smarter search on, your Cloudflare AI also reads what you type and every entry except the ones you keep off-limits, to find matches by meaning. It gives no advice.",
+  unknown: "Search looks for your words on this device. With Smarter search on, your Cloudflare AI also reads what you type and the entries it may read, to find matches by meaning. It gives no advice.",
+};
+export const smartNote = (readMode) => NOTE_SEARCH_SMART[readMode && !readMode.failed && readMode.mode] || NOTE_SEARCH_SMART.unknown;
 export const SMART_LABEL = "Smarter search";
-export const MARK_LABEL = "Let Your Cloudflare AI read this entry";
+export const MARK_LABEL = "Let your Cloudflare AI read this entry";
 export const MARK_SHORT = "AI";      // the small mark on a card
 // Seamless own-AI read mode (DESIGN-SEAMLESS P2/P3, Jonah 2026-12-22). DRAFT words, Jonah to approve with the switch screen.
-export const OFF_LIMITS_LABEL = "Keep this entry off-limits to Your Cloudflare AI";
+export const OFF_LIMITS_LABEL = "Keep this entry off-limits to your Cloudflare AI";
 export const OFF_LIMITS_SHORT = "Off-limits";
-export const READ_MODE_TITLE = "What Your Cloudflare AI may read";
+export const READ_MODE_TITLE = "What your Cloudflare AI may read";
 export const READ_MODE_TEXT = { marked_only: "Only the entries and plans you mark. Off-limits always wins.", all_but_off_limits: "Everything here, except what you mark Off-limits.",
   mixed: "Not set the same for journal and plans. Choose again." };
 export const READ_MODE_CHANGE = { marked_only: "Let it read everything except Off-limits", all_but_off_limits: "Only what I mark" };
 export const READ_MODE_FAILED = "Couldn't change it. Nothing changed. Try again.";
-export const READ_MODE_LOADING = "Checking what Your Cloudflare AI may read...";
-export const READ_MODE_UNKNOWN = "Couldn't check what Your Cloudflare AI may read. Try again.";
-export const READ_MODE_CHANGED = "Your AI setting changed on another device. Check the switches and save again.";
+export const READ_MODE_LOADING = "Checking what your Cloudflare AI may read...";
+export const READ_MODE_UNKNOWN = "Couldn't check what your Cloudflare AI may read. Try again.";
+export const READ_MODE_CHANGED = "Your Cloudflare AI settings changed on another device. Check the switches and save again."      // DRAFT;
 // Letting the AI read MORE is done in the pod's own tab, never in BasalMind's page (it could cover the button). Less is fine anywhere.
-export const READ_MODE_WIDEN_TOP = "To let Your Cloudflare AI read more, open your pod in its own tab.";
+export const READ_MODE_WIDEN_TOP = "To let your Cloudflare AI read more, open your pod in its own tab.";
 export const READ_MODE_OPEN_TAB = "Open my pod";
 // The flags a form shows. Off-limits is in every mode and always wins; "may read" means something only in marked_only (and while the mode is mixed).
 // A text save never changes a flag: each flag changes by its own "mark" op, sent only when the person moved that switch (src/facet_store.js).
@@ -41,7 +48,7 @@ export function formSaveBody({ add, list, id, value, stored, now, mode }) {
 export function markOps(list, id, stored, now) {
   return ["ai_may_read", "ai_off_limits"].filter((f) => !!stored[f] !== !!now[f]).map((f) => ({ op: "mark", list, id, flag: f, on: !!now[f] }));
 }
-export const SMART_ON = "Also finds entries Your Cloudflare AI may read, by meaning, using the AI in your Cloudflare account.";      // DRAFT
+export const SMART_ON = "Also finds entries your Cloudflare AI may read, by meaning, using the AI in your Cloudflare account.";      // DRAFT
 export const SMART_DOWN = "Smarter search is not available right now. Showing word matches.";
 export const ALWAYS = "If you are having an emergency, call 911.";
 export const VOICE_TIP = "Tip: tap the microphone on your keyboard to talk instead of type.";      // DRAFT
@@ -119,7 +126,7 @@ export function both(a, b) {
   return harm && urgent ? "self_harm_emergency" : urgent ? "emergency" : harm ? "self_harm" : null;
 }
 
-// What Your Cloudflare AI may read; a change needs a fresh passkey tap in the pod (src/ai_read_mode.js). Shown where the pod has an AI (`withAi`),
+// What your Cloudflare AI may read; a change needs a fresh passkey tap in the pod (src/ai_read_mode.js). Shown where the pod has an AI (`withAi`),
 // and ALWAYS when journal and plans disagree ("mixed"): every save names the mode, so the person must be able to choose (R1 N5 / follow-up 1).
 export function readModeRow(d, withAi) {
   const { el, btn } = d;
@@ -171,7 +178,7 @@ export function makeJournal(d) {
 
   // The small mark on a card says what the current mode makes of this entry: "AI" = marked readable (marked_only), "Off-limits" (all_but_off_limits).
   function cardMark(it) {
-    if (it.ai_off_limits) return el("span", { class: "journal-mark", title: OFF_LIMITS_LABEL, "aria-label": "Off-limits to Your Cloudflare AI", text: OFF_LIMITS_SHORT });
+    if (it.ai_off_limits) return el("span", { class: "journal-mark", title: OFF_LIMITS_LABEL, "aria-label": "Off-limits to your Cloudflare AI", text: OFF_LIMITS_SHORT });
     if (d.readMode && d.readMode.mode === "marked_only" && it.ai_may_read) return el("span", { class: "journal-mark", title: "Your Cloudflare AI may read this entry", "aria-label": "Your Cloudflare AI may read this entry", text: MARK_SHORT });
     return null;
   }
@@ -280,7 +287,7 @@ export function makeJournal(d) {
           d.framed ? btn("Delete all (open my pod)", () => d.openPodTab(), "link", { id: "erase-open-tab" })      // BL#22532: deleting needs the pod's own tab
             : btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
     const notes = el("div", { class: "journal-about" },
-      el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: d.smart && d.smart.on ? NOTE_SEARCH_SMART : NOTE_SEARCH }),
+      el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: d.smart && d.smart.on ? smartNote(d.readMode) : NOTE_SEARCH }),
       d.framed ? el("p", { class: "journal-note", text: "To download or delete your entries, open your pod in its own tab." }) : null);
     notes.hidden = !about;
     const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this journal", title: "About this journal", "aria-expanded": about ? "true" : "false",

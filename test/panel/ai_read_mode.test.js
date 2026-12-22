@@ -246,3 +246,13 @@ describe("read mode, second review (R1 N1/N3/N5, R2 A and the crossOrigin residu
     expect(await p.getMode()).toBe("marked_only");
   });
 });
+
+describe("the Smarter search note says what the model reads in the CURRENT read mode (FREEZE-WORDS, 12-22)", () => {
+  it("never claims only marked entries are read when the mode is all-but-off-limits", async () => {
+    const { smartNote } = await import("../../panel/journal.js");
+    expect(smartNote({ mode: "all_but_off_limits" })).toContain("every entry except the ones you keep off-limits");
+    expect(smartNote({ mode: "all_but_off_limits" })).not.toMatch(/you marked|you let it read/);
+    expect(smartNote({ mode: "marked_only" })).toContain("the entries you let it read");
+    for (const r of [null, undefined, { failed: true, mode: "marked_only" }, { mode: "other" }]) expect(smartNote(r)).toContain("the entries it may read");
+  });
+});
