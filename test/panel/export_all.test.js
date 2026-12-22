@@ -187,6 +187,17 @@ describe("download all my data", () => {
   });
 });
 
+describe("the panel page", () => {
+  it("releases a ready-but-unsaved export file wherever the token is dropped (lock, session end, a 401 all go through dropToken)", async () => {
+    const js = (await call("/assets/panel.js", { method: "GET" })).text;
+    const drop = js.slice(js.indexOf("function dropToken()"), js.indexOf("function dropToken()") + 400);
+    expect(drop).toContain("exportDone();");
+    expect(drop.indexOf("exportDone();")).toBeLessThan(drop.indexOf("token = null;"));
+    expect(js).toMatch(/if \(res\.status === 401 && auth\) dropToken\(\);/);      // a 401 drops the token through the same function
+    expect(js).toMatch(/function doLock\(\)[\s\S]{0,400}dropToken\(\)/);      // so does lock
+  });
+});
+
 describe("the two exclusion lists", () => {
   it("the signed GET /export keeps its list EXACTLY (nothing the panel export changed leaks into it)", () => {
     expect([...EXCLUDED_TABLES].sort()).toEqual(["chat_bundle", "chat_state", "chat_turn_stats", "chat_turns_used", "consumed_grants", "grant_failures", "panel_sessions", "request_nonces", "used_challenges"]);

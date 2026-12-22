@@ -161,6 +161,8 @@ async function api(path, { method = "POST", body, auth = false, timeout = TIMEOU
 
 function dropToken() {
   const was = token !== null;
+  exportDone();      // a ready-but-unsaved export file is released on lock (R2)
+  X.error = "";
   journal.reset();
   plans.reset();
   smartReset();
