@@ -95,6 +95,15 @@ describe("download all my data", () => {
     expect(notIncluded.map((n) => n.why).join(" ")).toMatch(/Security bookkeeping, not included/);
   });
 
+  it("carries the person's own chat rows with the nonce they were sent under, says what it is, and never the chat's marker token (BL#22546)", async () => {
+    const p = await ready();
+    const nonce = "N".repeat(22);
+    expect((await call("/panel/api/chat/intent", { token: p.token, body: { nonce, text: "find me a soup" } })).status).toBe(200);
+    const r = await p.download();
+    expect(rowsOf(r.text, "chat_log").map((x) => [x.role, x.text, x.nonce])).toEqual([["user", "find me a soup", nonce]]);
+    expect(parse(r.text)[0].field_notes).toEqual([{ table: "chat_log", field: "nonce", note: expect.stringContaining("pressed Send") }]);
+    expect(Object.keys(parse(r.text)[0].tables)).not.toContain("chat_state");      // the marker token stays in the pod
+  });
   it("a ten-megabyte journal comes out whole", { timeout: 90000 }, async () => {
     const p = await ready();
     await p.entry("seed so the facet exists");
