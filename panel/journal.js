@@ -30,10 +30,18 @@ export const READ_MODE_OPEN_TAB = "Open my pod";
 // The flags a form shows. Off-limits is in every mode and always wins; "may read" means something only in marked_only (and while the mode is mixed).
 // A text save never changes a flag: each flag changes by its own "mark" op, sent only when the person moved that switch (src/facet_store.js).
 export const visibleFlags = (mode) => (mode === "all_but_off_limits" ? ["ai_off_limits"] : ["ai_may_read", "ai_off_limits"]);
+// The body of one journal/plans form save (panel.js doSave): null while the mode is unknown or mixed (the form draws no Save then). A text save
+// never carries a flag change; a switch the person moved since the form opened goes as its own mark op in the same receipt; the mode it was drawn for goes too.
+export function formSaveBody({ add, list, id, value, stored, now, mode }) {
+  if (!["marked_only", "all_but_off_limits"].includes(mode)) return null;
+  const ops = add ? [{ op: "add", list, id, value: { ...value, ai_may_read: !!now.ai_may_read, ai_off_limits: !!now.ai_off_limits } }]
+    : [{ op: "set", list, id, value }, ...markOps(list, id, stored, now)];
+  return { ops, mode };
+}
 export function markOps(list, id, stored, now) {
   return ["ai_may_read", "ai_off_limits"].filter((f) => !!stored[f] !== !!now[f]).map((f) => ({ op: "mark", list, id, flag: f, on: !!now[f] }));
 }
-export const SMART_ON = "Also finds marked entries by meaning, using the AI in your Cloudflare account.";
+export const SMART_ON = "Also finds entries Your Cloudflare AI may read, by meaning, using the AI in your Cloudflare account.";      // DRAFT
 export const SMART_DOWN = "Smarter search is not available right now. Showing word matches.";
 export const ALWAYS = "If you are having an emergency, call 911.";
 export const VOICE_TIP = "Tip: tap the microphone on your keyboard to talk instead of type.";      // DRAFT

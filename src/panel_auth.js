@@ -396,7 +396,7 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
           challenge: assertion.challenge,
           rpId: m.rp_id, // stored at setup, never request.url
           origins: [m.origin],
-          crossOrigin: mode === "top" ? false : "any",
+          crossOrigin: mode === "top-strict" ? "explicit-false" : mode === "top" ? false : "any",
           topOrigins: [appOrigin(env)],
           jwk: JSON.parse(cred.jwk),
           storedSignCount: cred.sign_count,
@@ -509,7 +509,7 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
   async function confirmReadMode(s, assertion, mode) {
     // WIDENING (all_but_off_limits) only in a top-level pod tab: in the frame, BasalMind's page could lay something over the tap (R2 #5).
     // Narrowing may happen anywhere. Any enabled passkey of this pod may sign, as for erase.
-    await verifyPasskeyAssertion(assertion, "ai_read_mode", mode === "all_but_off_limits" ? "top" : "frame", readModeBind(s, mode));
+    await verifyPasskeyAssertion(assertion, "ai_read_mode", mode === "all_but_off_limits" ? "top-strict" : "frame", readModeBind(s, mode));
   }
 
   // Add a device (top-level /setup/add): fresh get() -> register challenge bound

@@ -26,7 +26,8 @@ async function assertionFor(auth, challenge, top) {
 async function ready() {
   const s = await setupPod();
   const token = (await unlock(s.auth)).json.token;
-  const ops = (f, list, body) => call(`/panel/api/facet/${f}/ops`, { token, body: { receipt_id: uuid(), ...body } });
+  let cur = "marked_only";      // the mode this "screen" was drawn for; every write names it, as the panel does
+  const ops = (f, list, body) => call(`/panel/api/facet/${f}/ops`, { token, body: { receipt_id: uuid(), mode: cur, ...body } });
   const op = (f, o, extra = {}) => ops(f, null, { ops: [o], ...extra });
   const entry = async (text, extra = {}) => { const id = uuid(); expect((await op("journal", { op: "add", list: "entries", id, value: { thing: "alcohol", day: "2026-12-22", text, ...extra } })).status).toBe(200); return id; };
   const plan = async (list, text, extra = {}) => { const id = uuid(); expect((await op("plans", { op: "add", list, id, value: { text, ...extra } })).status).toBe(200); return id; };
@@ -37,7 +38,7 @@ async function ready() {
     return assertionFor(s.auth, b.json.challenge, top);
   };
   const setMode = (mode, a) => call("/panel/api/ai-read-mode", { token, body: { mode, assertion: a } });
-  const toMode = async (mode) => expect((await setMode(mode, await tap(mode))).status).toBe(200);
+  const toMode = async (mode) => { expect((await setMode(mode, await tap(mode))).status).toBe(200); cur = mode; };
   const getMode = async () => (await call("/panel/api/ai-read-mode", { method: "GET", token })).json.mode;
   return { s, token, op, entry, plan, mark, tap, setMode, toMode, getMode };
 }
@@ -197,5 +198,51 @@ describe("ai read mode", () => {
     for (const m of [{ type: "ai_read_mode", mode: "all_but_off_limits" }, { type: "show", facet: "journal", mode: "all_but_off_limits" }, { type: "lock", mode: "x" }]) {
       expect(PanelIn.safeParse(m).success).toBe(false);
     }
+  });
+});
+
+describe("read mode, second review (R1 N1/N3/N5, R2 A and the crossOrigin residual)", () => {
+  it("a save that edits the text AND moves a switch is undone in one go (N1)", async () => {
+    const p = await ready();
+    const id = await p.entry("Old words");
+    const r = await p.op("journal", null);
+    expect(r.status).toBeGreaterThanOrEqual(400);      // no ops at all: refused
+    const save = await call("/panel/api/facet/journal/ops", { token: p.token, body: { receipt_id: uuid(), mode: "marked_only", ops: [
+      { op: "set", list: "entries", id, value: { thing: "alcohol", day: "2026-12-22", text: "New words" } }, { op: "mark", list: "entries", id, flag: "ai_off_limits", on: true }] } });
+    expect(save.status).toBe(200);
+    const undo = await call("/panel/api/facet/journal/undo", { token: p.token, body: { receipt_id: save.json.receipt_id } });
+    expect(undo.status).toBe(200);
+    expect(await inStore("journal", (sql) => sql("SELECT text, ai_off_limits FROM journal_entries;"))).toEqual([{ text: "Old words", ai_off_limits: 0 }]);
+  });
+  it("a mark naming an inherited list name or a bad id is a 400, never a 500 (N3)", async () => {
+    const p = await ready();
+    const id = await p.entry("Words");
+    for (const list of ["__proto__", "constructor", "toString"]) expect((await p.mark("journal", list, id, "ai_off_limits", true)).status).toBe(400);
+    expect((await p.mark("journal", "entries", "not-a-uuid", "ai_off_limits", true)).status).toBe(400);
+  });
+  it("every write that adds, sets or marks names a real mode; removes alone do not need one (N5)", async () => {
+    const p = await ready();
+    const id = await p.entry("Words");
+    const send = (body) => call("/panel/api/facet/journal/ops", { token: p.token, body: { receipt_id: uuid(), ...body } });
+    for (const mode of [undefined, "mixed", "everything"]) {
+      expect((await send({ mode, ops: [{ op: "mark", list: "entries", id, flag: "ai_off_limits", on: true }] })).status).toBe(400);
+    }
+    expect((await send({ ops: [{ op: "remove", list: "entries", id }] })).status).toBe(200);
+  });
+  it("remove then add of the same id in one receipt is refused: flags change only by a mark (R2 A)", async () => {
+    const p = await ready();
+    const id = await p.entry("Words", { ai_may_read: true, ai_off_limits: true });
+    const r = await call("/panel/api/facet/journal/ops", { token: p.token, body: { receipt_id: uuid(), mode: "marked_only", ops: [
+      { op: "remove", list: "entries", id }, { op: "add", list: "entries", id, value: { thing: "alcohol", day: "2026-12-22", text: "Words" } }] } });
+    expect(r.status).toBe(400);
+    expect(await inStore("journal", (sql) => sql("SELECT ai_may_read, ai_off_limits FROM journal_entries;"))).toEqual([{ ai_may_read: 1, ai_off_limits: 1 }]);
+  });
+  it("widening needs crossOrigin STATED false: a missing value counts as framed (R2 residual)", async () => {
+    const p = await ready();
+    const b = await call("/panel/api/ai-read-mode/begin", { body: { mode: "all_but_off_limits" }, token: p.token });
+    const a = await p.s.auth.get({ challenge: b.json.challenge, origin: PANEL_POD.origin });      // the soft authenticator leaves crossOrigin out
+    const r = await p.setMode("all_but_off_limits", { challenge: b.json.challenge, credential_id: a.credentialId, client_data_json: a.clientDataJSON, authenticator_data: a.authenticatorData, signature: a.signature });
+    expect(r.status).toBe(401);
+    expect(await p.getMode()).toBe("marked_only");
   });
 });

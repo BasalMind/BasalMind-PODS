@@ -14,7 +14,7 @@ beforeEach(async () => {
   token = (await unlock((await setupPod()).auth)).json.token;
 });
 
-const write = async (facet, op) => { const r = await call(`/panel/api/facet/${facet}/ops`, { token, body: { receipt_id: uuid(), ops: [op] } }); expect(r.status).toBe(200); };
+const write = async (facet, op) => { const r = await call(`/panel/api/facet/${facet}/ops`, { token, body: { receipt_id: uuid(), mode: "marked_only", ops: [op] } }); expect(r.status).toBe(200); };
 const entry = (text, ai_may_read, day = "2026-12-18") => ({ thing: "alcohol", day, text, ai_may_read });
 async function add(text, mark = true, day) { const id = uuid(); await write("journal", { op: "add", list: "entries", id, value: entry(text, mark, day) }); return id; }
 

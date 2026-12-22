@@ -14,7 +14,7 @@ beforeEach(async () => {
 async function ready() {
   const s = await setupPod();
   const token = (await unlock(s.auth)).json.token;
-  const write = (op) => call("/panel/api/facet/plans/ops", { token, body: { receipt_id: uuid(), ops: [op] } });
+  const write = (op) => call("/panel/api/facet/plans/ops", { token, body: { receipt_id: uuid(), mode: "marked_only", ops: [op] } });
   const read = async () => (await call("/panel/api/facet/plans", { method: "GET", token })).json.lists;
   const undo = (receipt_id) => call("/panel/api/facet/plans/undo", { token, body: { receipt_id } });
   return { write, read, undo };

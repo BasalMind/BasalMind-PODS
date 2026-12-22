@@ -23,7 +23,7 @@ async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = t
 }
 const turn = async (message, o) => (await call("/panel/api/chat/turn", { token, body: await handoff(message, o) })).json;
 const log = async () => (await call("/panel/api/chat/log", { method: "GET", token })).json.turns;
-const write = async (op, facet = "journal") => { const r = await call(`/panel/api/facet/${facet}/ops`, { token, body: { receipt_id: uuid(), ops: [op] } }); expect(r.status).toBe(200); return r.json.receipt_id; };
+const write = async (op, facet = "journal") => { const r = await call(`/panel/api/facet/${facet}/ops`, { token, body: { receipt_id: uuid(), mode: "marked_only", ops: [op] } }); expect(r.status).toBe(200); return r.json.receipt_id; };
 const entry = (text, ai_may_read = true) => ({ thing: "alcohol", day: "2026-12-18", text, ai_may_read });
 async function add(text, mark = true) { const id = uuid(); await write({ op: "add", list: "entries", id, value: entry(text, mark) }); return id; }
 const prompt = () => JSON.stringify(sent.at(-1)[1].messages);

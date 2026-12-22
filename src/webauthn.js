@@ -233,7 +233,11 @@ export function checkClientData(clientDataBytes, expected) {
   if (cd.crossOrigin !== undefined && typeof cd.crossOrigin !== "boolean") {
     throw new WebAuthnError("bad_client_data", "crossOrigin must be a boolean");
   }
-  if (expected.crossOrigin !== "any" && co !== expected.crossOrigin) {
+  // "explicit-false": the browser must SAY crossOrigin false (a missing value counts as framed). Used where a frame must never pass (R2: widening
+  // the AI read mode); "top" ceremonies elsewhere keep the older reading of a missing value.
+  if (expected.crossOrigin === "explicit-false") {
+    if (cd.crossOrigin !== false) throw new WebAuthnError("wrong_cross_origin", "crossOrigin must be stated false");
+  } else if (expected.crossOrigin !== "any" && co !== expected.crossOrigin) {
     throw new WebAuthnError("wrong_cross_origin", `crossOrigin must be ${expected.crossOrigin}`);
   }
   if (cd.topOrigin !== undefined) {

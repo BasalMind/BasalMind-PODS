@@ -2,7 +2,7 @@
 // "mark" op when the person moved it, never draws a switch on a guessed mode, and a mode change between two draws cannot move one mark into the other.
 import { describe, it, expect } from "vitest";
 import { makePlans, PLAN_OFF_LIMITS_LABEL, PLAN_MARK_LABEL } from "../../panel/plans.js";
-import { visibleFlags, markOps } from "../../panel/journal.js";
+import { visibleFlags, markOps, formSaveBody } from "../../panel/journal.js";
 
 function el(tag, attrs, ...kids) {
   const node = { tag, attrs: attrs || {}, kids: kids.filter(Boolean), value: "", textContent: "", disabled: false, hidden: false,
@@ -64,5 +64,23 @@ describe("plan screen marks", () => {
     byId(v, "ai_off_limits").attrs.onclick();
     await byId(plans.view("tobacco"), "save").attrs.onclick();
     expect(writes[0][0]).toMatchObject({ op: "add", list: "tobacco", value: { text: "Cut down", ai_may_read: false, ai_off_limits: true } });
+  });
+});
+
+describe("journal form save body (panel.js doSave, R1 N-tests)", () => {
+  const value = { thing: "alcohol", day: "2026-12-22", text: "Words" };
+  it("waits: no body while the mode is unknown or mixed", () => {
+    for (const mode of [null, undefined, "mixed"]) expect(formSaveBody({ add: false, list: "entries", id: "a", value, stored: {}, now: {}, mode })).toBeNull();
+  });
+  it("a text edit keeps the other flag: no mark op unless the person moved that switch", () => {
+    const stored = { ai_may_read: true, ai_off_limits: true };
+    expect(formSaveBody({ add: false, list: "entries", id: "a", value, stored, now: { ...stored }, mode: "all_but_off_limits" }))
+      .toEqual({ mode: "all_but_off_limits", ops: [{ op: "set", list: "entries", id: "a", value }] });
+    expect(formSaveBody({ add: false, list: "entries", id: "a", value, stored, now: { ...stored, ai_off_limits: false }, mode: "all_but_off_limits" }).ops[1])
+      .toEqual({ op: "mark", list: "entries", id: "a", flag: "ai_off_limits", on: false });
+  });
+  it("both flags set on a new entry go with the add; the mode it was drawn for goes too (a stale one gets 409 mode_changed from the pod)", () => {
+    expect(formSaveBody({ add: true, list: "entries", id: "a", value, stored: {}, now: { ai_may_read: true, ai_off_limits: true }, mode: "marked_only" }))
+      .toEqual({ mode: "marked_only", ops: [{ op: "add", list: "entries", id: "a", value: { ...value, ai_may_read: true, ai_off_limits: true } }] });
   });
 });

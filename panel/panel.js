@@ -4,7 +4,7 @@
 import { APP_ORIGIN, UNDO_WINDOW_MS } from "/assets/config.js";
 import { FACETS } from "/assets/facets.js";
 import { LABELS } from "/assets/labels.js";
-import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL, markSwitch, visibleFlags, markOps, OFF_LIMITS_LABEL, READ_MODE_CHANGED, READ_MODE_LOADING, READ_MODE_UNKNOWN } from "/assets/journal.js";
+import { makeJournal, PRIVATE_INPUT, VOICE_TIP, VOICE_WHO, MARK_LABEL, markSwitch, visibleFlags, formSaveBody, OFF_LIMITS_LABEL, READ_MODE_CHANGED, READ_MODE_LOADING, READ_MODE_UNKNOWN, READ_MODE_TEXT } from "/assets/journal.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
 import { makePlans } from "/assets/plans.js";
 
@@ -528,14 +528,16 @@ function viewForm() {
   err.textContent = F.error;
   const prompts = isJournal ? journal.promptField(F) : null;
   // The person's own yes for any AI, per entry, first in the form so it is on screen without scrolling. Shown where the pod has an AI at all.
+  // R1 H1/H2/N4: a journal or plans form waits for the pod's mode (every save names it), with or without an AI. "mixed" must be chosen again first.
+  if (READ_MODE_FACETS.includes(S.facet) && (!readMode.loaded || readMode.mode === "mixed")) {
+    const failed = readMode.failed || readMode.mode === "mixed";
+    form.append(el("p", { class: "journal-note", role: failed ? "alert" : "status", id: "read-mode-wait",
+      text: readMode.mode === "mixed" ? READ_MODE_TEXT.mixed : readMode.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
+      readMode.failed ? btn("Try again", readModeLoad, "link", { id: "read-mode-retry" }) : null);
+    wrap.append(form);
+    return wrap;
+  }
   if (isJournal && smart.available) {
-    // R1 H1/H2: no switch is drawn on a guessed mode. Until the pod has said its mode, the form waits (no Save).
-    if (!readMode.loaded) {
-      form.append(el("p", { class: "journal-note", role: readMode.failed ? "alert" : "status", text: readMode.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
-        readMode.failed ? btn("Try again", readModeLoad, "link", { id: "read-mode-retry" }) : null);
-      wrap.append(form);
-      return wrap;
-    }
     for (const field of visibleFlags(readMode.mode)) {
       const mark = markSwitch(el, field === "ai_off_limits" ? OFF_LIMITS_LABEL : MARK_LABEL, !!F.values[field], (on) => { F.values[field] = on; }, field);
       form.append(el("div", { class: "journal-markrow" }, mark));
@@ -653,11 +655,15 @@ async function doSave() {
     return;
   }
   const flagged = READ_MODE_FACETS.includes(S.facet);
-  if (flagged && !readMode.loaded) return;      // no switch was drawn: nothing to save yet
-  // A text save never changes a flag (the pod keeps the stored ones); a flag the person moved goes as its own "mark" op in the same receipt.
-  const ops = F.mode === "add" ? [{ op: "add", list: l, id: F.itemId, value }]
-    : [{ op: "set", list: l, id: F.itemId, value }, ...(flagged ? markOps(l, F.itemId, F.stored, F.values) : [])];
-  const body = { receipt_id: "", ops, ...(flagged && readMode.mode !== "mixed" ? { mode: readMode.mode } : {}) };
+  let body;
+  if (flagged) {
+    const text = Object.fromEntries(Object.entries(value).filter(([k]) => k !== "ai_may_read" && k !== "ai_off_limits"));
+    const b = formSaveBody({ add: F.mode === "add", list: l, id: F.itemId, value: text, stored: F.stored, now: F.values, mode: readMode.loaded ? readMode.mode : null });
+    if (!b) return;      // the form drew no Save for this (above)
+    body = { receipt_id: "", ...b };
+  } else {
+    body = { receipt_id: "", ops: [F.mode === "add" ? { op: "add", list: l, id: F.itemId, value } : { op: "set", list: l, id: F.itemId, value }] };
+  }
   const key = JSON.stringify(body);
   if (!F.attempt || F.attempt.key !== key) F.attempt = { key, receipt_id: crypto.randomUUID() };
   body.receipt_id = F.attempt.receipt_id;
@@ -945,7 +951,7 @@ async function writeOp(opOrOps, receipt_id) {
   const op = ops[0];
   let out;
   try {
-    out = await api("/panel/api/facet/plans/ops", { auth: true, body: { receipt_id, ops, ...(readMode.loaded && readMode.mode !== "mixed" ? { mode: readMode.mode } : {}) } });
+    out = await api("/panel/api/facet/plans/ops", { auth: true, body: { receipt_id, ops, mode: readMode.mode } });
   } catch (e) {
     if (e instanceof ApiError && e.status === 409 && e.code === "mode_changed") { await readModeLoad(); return "mode_changed"; }
     return e instanceof NetError ? "network" : "refused";

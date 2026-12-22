@@ -43,6 +43,7 @@ export const PURGE_SLACK_MS = 1000;      // purge() keeps a copy exactly as old 
 const DEFS = { health, money, memoir, journal, plans };
 // Facets a person can empty in one step (with a fresh passkey tap, src/index.js).
 export const ERASABLE_FACETS = ["journal"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OP_SCHEMAS = Object.fromEntries(
   Object.keys(PANEL_FACETS).map((name) => [name, opSchema(DEFS[name])]),
 );
@@ -304,10 +305,15 @@ export class FacetStore extends DurableObject {
     if (!Array.isArray(body.ops) || body.ops.length === 0 || body.ops.length > MAX_OPS_PER_RECEIPT) throw new FacetError(400, "bad_ops");
     const ops = [];
     const flagged = READ_MODE_FACETS.includes(facet);
-    if (flagged && body.mode !== undefined && body.mode !== readMode((q, ...b) => this.sql(q, ...b))) throw new FacetError(409, "mode_changed");      // the panel drew its switches for another mode: reload
+    // R1 N5: every write to a flagged facet names the mode its screen was drawn for (never "mixed": the panel resolves that first); another mode = 409.
+    // A receipt of removes only depends on no mode and needs none (removing never makes anything readable).
+    const needsMode = flagged && body.ops.some((o) => o?.op !== "remove");
+    if (needsMode && !MODES.includes(body.mode)) throw new FacetError(400, "mode_required");
+    if (needsMode && body.mode !== readMode((q, ...b) => this.sql(q, ...b))) throw new FacetError(409, "mode_changed");      // drawn for another mode: reload
     for (const raw of body.ops) {
       if (raw?.op === "mark") {      // the only way a flag changes (R1 M1 / R2 #3): one flag, on or off, nothing else
-        if (!flagged || !FLAGS.includes(raw.flag) || typeof raw.on !== "boolean" || typeof raw.list !== "string" || !def.lists[raw.list] || typeof raw.id !== "string" || !raw.id
+        if (!flagged || !FLAGS.includes(raw.flag) || typeof raw.on !== "boolean" || typeof raw.list !== "string" || !Object.hasOwn(def.lists, raw.list)
+          || typeof raw.id !== "string" || !UUID_RE.test(raw.id)
           || Object.keys(raw).some((k) => !["op", "list", "id", "flag", "on"].includes(k))) throw new FacetError(400, "bad_op");
         ops.push({ op: "mark", list: raw.list, id: raw.id, value: { [raw.flag]: raw.on } });
         continue;
@@ -327,6 +333,13 @@ export class FacetStore extends DurableObject {
     const now = Date.now();
     const at = new Date(now).toISOString();
     const opIds = ops.map(() => crypto.randomUUID());
+    // R2 (A): an item removed and added again in one receipt would change its flags without a mark op. Refused.
+    const removed = new Set();
+    for (const op of ops) {
+      const k = op.list + "\u0000" + op.id;
+      if (op.op === "remove") removed.add(k);
+      else if (op.op === "add" && removed.has(k)) throw new FacetError(400, "bad_op");
+    }
     this.ctx.storage.transactionSync(() => {
       this.purge(facet, now);
       ops.forEach((op, i) => {
@@ -395,8 +408,9 @@ export class FacetStore extends DurableObject {
       WHERE o.receipt_id = ? ORDER BY o.rowid DESC;`, target);
     if (originals.length !== JSON.parse(rec.op_ids).length) throw new FacetError(410, "expired");
     for (const o of originals) {
-      const latest = this.rows(`SELECT op_id FROM ${facet}_ops WHERE list = ? AND item_id = ? ORDER BY rowid DESC LIMIT 1;`, o.list, o.item_id)[0];
-      if (!latest || latest.op_id !== o.op_id) throw new FacetError(409, "not_latest");
+      // R1 N1: a later op on the same item from THIS receipt (a text set + its mark) does not block; anything newer from another receipt does.
+      const latest = this.rows(`SELECT op_id, receipt_id FROM ${facet}_ops WHERE list = ? AND item_id = ? ORDER BY rowid DESC LIMIT 1;`, o.list, o.item_id)[0];
+      if (!latest || latest.receipt_id !== target) throw new FacetError(409, "not_latest");
     }
     const undoReceipt = crypto.randomUUID();
     const at = new Date(now).toISOString();

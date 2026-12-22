@@ -1,7 +1,7 @@
 // The person's own plan for one thing (cutback-journal-1). One plan per thing, in their own pod. The same safety floor as the journal runs here, on
 // this device, when Save is tapped; it never blocks a save. Nothing typed here is sent to BasalMind. The person's OWN AI reads a plan only as the
 // read mode and the plan's two marks allow (src/ai_read_mode.js: Off-limits always wins).
-import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, NOTE_SECURE, MARK_LABEL, markSwitch, visibleFlags, markOps, READ_MODE_CHANGED, READ_MODE_LOADING, READ_MODE_UNKNOWN } from "./journal.js";
+import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, NOTE_SECURE, MARK_LABEL, markSwitch, visibleFlags, markOps, READ_MODE_CHANGED, READ_MODE_LOADING, READ_MODE_UNKNOWN, READ_MODE_TEXT } from "./journal.js";
 import { SAFETY_DATA } from "./journal_rules.js";
 
 export const PROMPT = "Your plan, in your own words.";
@@ -67,7 +67,8 @@ export function makePlans(d) {
     flagged = both(safety().check(text), null);      // read at the tap, before anything is sent
     // A text save never changes a mark: the pod keeps the stored ones. A mark the person moved goes as its own "mark" op in the same receipt (R2 #1, R1 M1).
     const marks = { ai_may_read: draft.mayRead, ai_off_limits: draft.offLimits };
-    const ops = item ? [{ op: "set", list: thing, id: item.id, value: { text } }, ...markOps(thing, item.id, { ai_may_read: !!item.ai_may_read, ai_off_limits: !!item.ai_off_limits }, marks)]
+    // Compared with what this draft was LOADED with, not the item now (R1 N2): a mark another device set since is never sent back as "off".
+    const ops = item ? [{ op: "set", list: thing, id: item.id, value: { text } }, ...markOps(thing, item.id, { ai_may_read: draft.stored.mayRead, ai_off_limits: draft.stored.offLimits }, marks)]
       : [{ op: "add", list: thing, id: draft.id, value: { text, ai_may_read: !!marks.ai_may_read, ai_off_limits: !!marks.ai_off_limits } }];
     const key = JSON.stringify(ops);
     if (!attempt || attempt.key !== key) attempt = { key, receipt_id: crypto.randomUUID() };
@@ -97,8 +98,8 @@ export function makePlans(d) {
     box.addEventListener("input", () => { draft.text = box.value; counted(); });
     box.addEventListener("compositionend", counted);
     // No switch on a guessed mode (R1 H1/H2): until the pod has said its mode, the marks wait and Save is off.
-    const marks = !r || !r.loaded
-      ? [el("p", { class: "journal-note", role: r && r.failed ? "alert" : "status", text: r && r.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
+    const marks = !r || !r.loaded || r.mode === "mixed"
+      ? [el("p", { class: "journal-note", role: r && r.failed ? "alert" : "status", text: r && r.mode === "mixed" ? READ_MODE_TEXT.mixed : r && r.failed ? READ_MODE_UNKNOWN : READ_MODE_LOADING }),
         r && r.failed && d.readModeLoad ? btn("Try again", d.readModeLoad, "link", { id: "read-mode-retry" }) : null]
       : visibleFlags(r.mode).map((f) => markSwitch(el, f === "ai_off_limits" ? PLAN_OFF_LIMITS_LABEL : PLAN_MARK_LABEL,
         f === "ai_off_limits" ? draft.offLimits : draft.mayRead, (on) => { if (f === "ai_off_limits") draft.offLimits = on; else draft.mayRead = on; }, f));
@@ -107,7 +108,7 @@ export function makePlans(d) {
     const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this plan", title: "About this plan", "aria-expanded": about ? "true" : "false",
       onclick: () => { about = !about; notes.hidden = !about; info.setAttribute("aria-expanded", about ? "true" : "false"); } }, el("span", { class: "i-info", "aria-hidden": "true", text: "i" }));
     const saveBtn = btn("Save", () => save(thing, item), "primary", { id: "save" });
-    saveBtn.disabled = saving || !r || !r.loaded;
+    saveBtn.disabled = saving || !r || !r.loaded || r.mode === "mixed";
     return el("div", { class: "panel journal plan" },
       d.framed ? null : d.tabs(),
       el("div", { class: "journal-bar" }, saveBtn, item ? btn("Remove", () => removePlan(thing, item), "link", { id: "remove" }) : null, info, d.footer()),
