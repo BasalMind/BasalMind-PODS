@@ -78,7 +78,7 @@ export function podTopLevelUrl(podOrigin, kind) {
 // from it (origin AND source checked). The page sets the frame's size from its own layout and never reads one back: no message tells it a height.
 export const CHAT_FRAME_SANDBOX = "allow-scripts allow-same-origin";      // no allow-forms, no allow-top-navigation, no allow-popups
 export function chatFrameAttributes(podOrigin) {
-  return { src: `${podOrigin}/chat`, sandbox: CHAT_FRAME_SANDBOX, allow: IFRAME_ALLOW, referrerpolicy: "no-referrer", title: "Your AI chat" };
+  return { src: `${podOrigin}/chat`, sandbox: CHAT_FRAME_SANDBOX, allow: IFRAME_ALLOW, referrerpolicy: "no-referrer", title: "Your Cloudflare AI chat" };
 }
 // Where the person widens what their AI reads: the pod's own journal space at the top level, never inside a frame (a frame tap can be overlaid by the page around it).
 export function readModeTopLevelUrl(podOrigin) {
