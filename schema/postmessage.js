@@ -76,7 +76,7 @@ export const ChatIn = z.union([
 export const ChatFrameOut = z.union([
   z.strictObject({ type: z.literal("submit"), nonce: z.string().check(z.regex(/^[A-Za-z0-9_-]{22}$/)), text: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)), held: Held() }),
   z.strictObject({ type: z.literal("fallback"), text: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)) }),
-  z.strictObject({ type: z.literal("open_pod_tab"), facet: z.enum(["journal"]) }),
+  z.strictObject({ type: z.literal("open_pod_tab"), facet: z.enum(["journal", "plans"]) }),
 //   report    : "Send" on the report panel, which showed the person exactly this answer and question first. One answer per message, never automatic, never batched.
   z.strictObject({ type: z.literal("report"), turn_id: TurnId(), question: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)), answer: z.string().check(z.minLength(1), z.maxLength(REPORT_ANSWER_MAX)) }),
 ]);
