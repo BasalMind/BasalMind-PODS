@@ -1,11 +1,12 @@
 // The person's own plan for one thing (cutback-journal-1). One plan per thing, in their own pod. The same safety floor as the journal runs here, on
 // this device, when Save is tapped; it never blocks a save. Nothing typed here is sent to BasalMind or to any AI.
-import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, NOTE_SECURE, MARK_LABEL, markSwitch } from "./journal.js";
+import { buildSafety, both, ALWAYS, PRIVATE_INPUT, NOTE_NOT_STORED, NOTE_SECURE, MARK_LABEL, markSwitch, markField } from "./journal.js";
 import { SAFETY_DATA } from "./journal_rules.js";
 
 export const PROMPT = "Your plan, in your own words.";
 export const PLAN_MAX = 1000;
 export const PLAN_MARK_LABEL = MARK_LABEL.replace("this entry", "this plan");
+export const PLAN_OFF_LIMITS_LABEL = "Keep this plan off-limits to my own AI";      // DRAFT, with the journal words
 export const NOT_SAVED = "Couldn't save. Try again.";
 export const NOT_ANSWERING = "Your private space isn't answering right now.";
 // Shown with the alcohol plan, read before typing. The sentence is MedlinePlus's own, quoted.
@@ -63,7 +64,11 @@ export function makePlans(d) {
       return;
     }
     flagged = both(safety().check(text), null);      // read at the tap, before anything is sent
-    const op = { op: item ? "set" : "add", list: thing, id: item ? item.id : draft.id, value: { text, ai_may_read: !!draft.mark } };
+    // Both flags always go: the one this mode shows from the draft, the other exactly as stored (a save never resets an Off-limits or a mark).
+    const field = markField(d.readMode && d.readMode.mode);
+    const value = { text, ai_may_read: !!(item && item.ai_may_read), ai_off_limits: !!(item && item.ai_off_limits) };
+    value[field] = !!draft.mark;
+    const op = { op: item ? "set" : "add", list: thing, id: item ? item.id : draft.id, value };
     const key = JSON.stringify(op);
     if (!attempt || attempt.key !== key) attempt = { key, receipt_id: crypto.randomUUID() };
     saving = true;
@@ -78,7 +83,8 @@ export function makePlans(d) {
 
   function view(thing) {
     const item = d.items(thing)[0] || null;
-    const now = { text: item ? item.text : "", mark: !!(item && item.ai_may_read) };
+    const field = markField(d.readMode && d.readMode.mode);
+    const now = { text: item ? item.text : "", mark: !!(item && item[field]) };
     const draft = drafts[thing] || (drafts[thing] = { id: crypto.randomUUID(), ...now, stored: now });
     if (draft.text === draft.stored.text && draft.mark === draft.stored.mark) Object.assign(draft, now, { stored: now });      // untouched: follow the pod
     const count = el("p", { class: "journal-note journal-count" });
@@ -88,7 +94,7 @@ export function makePlans(d) {
     counted();
     box.addEventListener("input", () => { draft.text = box.value; counted(); });
     box.addEventListener("compositionend", counted);
-    const mark = markSwitch(el, PLAN_MARK_LABEL, !!draft.mark, (on) => { draft.mark = on; });
+    const mark = markSwitch(el, field === "ai_off_limits" ? PLAN_OFF_LIMITS_LABEL : PLAN_MARK_LABEL, !!draft.mark, (on) => { draft.mark = on; }, field);
     const notes = el("div", { class: "journal-about" }, el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }));
     notes.hidden = !about;
     const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this plan", title: "About this plan", "aria-expanded": about ? "true" : "false",

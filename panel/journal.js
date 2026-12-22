@@ -13,6 +13,15 @@ export const NOTE_SEARCH_SMART = "Search looks for your words on this device. Wi
 export const SMART_LABEL = "Smarter search";
 export const MARK_LABEL = "Let my own AI read this entry";
 export const MARK_SHORT = "AI";      // the small mark on a card
+// Seamless own-AI read mode (DESIGN-SEAMLESS P2/P3, Jonah 2026-12-22). DRAFT words, Jonah to approve with the switch screen.
+export const OFF_LIMITS_LABEL = "Keep this entry off-limits to my own AI";
+export const OFF_LIMITS_SHORT = "Off-limits";
+export const READ_MODE_TITLE = "What your own AI may read";
+export const READ_MODE_TEXT = { marked_only: "Only the entries and plans you mark.", all_but_off_limits: "Everything here, except what you mark Off-limits." };
+export const READ_MODE_CHANGE = { marked_only: "Let it read everything except Off-limits", all_but_off_limits: "Only what I mark" };
+export const READ_MODE_FAILED = "Couldn't change it. Nothing changed. Try again.";
+// The one flag a form shows in each mode; the other flag is kept as stored (never reset by a save).
+export const markField = (mode) => (mode === "all_but_off_limits" ? "ai_off_limits" : "ai_may_read");
 export const SMART_ON = "Also finds marked entries by meaning, using the AI in your Cloudflare account.";
 export const SMART_DOWN = "Smarter search is not available right now. Showing word matches.";
 export const ALWAYS = "If you are having an emergency, call 911.";
@@ -26,9 +35,9 @@ export const PRIVATE_INPUT = { autocomplete: "off", spellcheck: "false", autocor
 const DELETE_ALL_ASK = "Delete every journal entry? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days.";
 
 // An on/off switch with its state in words, used for "may my own AI read this". Off unless the person turns it on; Save never changes it.
-export function markSwitch(el, label, on, change) {
+export function markSwitch(el, label, on, change, id = "ai_may_read") {
   const state = el("span", { class: "switch-state", text: on ? "On" : "Off" });
-  const node = el("button", { type: "button", role: "switch", class: "switch", id: "ai_may_read", "aria-checked": on ? "true" : "false", "aria-label": label,
+  const node = el("button", { type: "button", role: "switch", class: "switch", id, "aria-checked": on ? "true" : "false", "aria-label": label,
     onclick: () => {
       on = !on;
       node.setAttribute("aria-checked", on ? "true" : "false");
@@ -117,6 +126,25 @@ export function makeJournal(d) {
   const footText = (things) => ALWAYS + " " + safety().crisisLine + " " + helpline(things);
   const footLine = (things) => el("p", { class: "journal-note", "data-role": "journal-helpline", text: footText(things) });
 
+  // The small mark on a card says what the current mode makes of this entry: "AI" = marked readable (marked_only), "Off-limits" (all_but_off_limits).
+  function cardMark(it) {
+    if (d.readMode && d.readMode.mode === "all_but_off_limits") {
+      return it.ai_off_limits ? el("span", { class: "journal-mark", title: OFF_LIMITS_LABEL, "aria-label": "Off-limits to your own AI", text: OFF_LIMITS_SHORT }) : null;
+    }
+    return it.ai_may_read ? el("span", { class: "journal-mark", title: "Your own AI may read this entry", "aria-label": "Your own AI may read this entry", text: MARK_SHORT }) : null;
+  }
+
+  // What the person's own AI may read; a change needs a fresh passkey tap in the pod (src/ai_read_mode.js). Only where the pod has an AI at all.
+  function readModeRow() {
+    const r = d.readMode, s = d.smart;
+    if (!r || !r.loaded || !s || !s.available) return null;
+    const other = r.mode === "all_but_off_limits" ? "marked_only" : "all_but_off_limits";
+    const change = btn(READ_MODE_CHANGE[r.mode], () => d.readModeChange(other), "link", { id: "read-mode-change" });
+    change.disabled = !!r.busy;
+    return el("div", { class: "journal-readmode", id: "read-mode" }, el("span", { class: "journal-note", text: READ_MODE_TITLE + ": " + READ_MODE_TEXT[r.mode] }), change,
+      r.error ? el("span", { class: "journal-note", role: "alert", text: READ_MODE_FAILED }) : null);
+  }
+
   function entryEl(it) {
     const open = opened.has(it.id);
     const head = el("button", { type: "button", class: "journal-card", "data-id": it.id, "aria-expanded": open ? "true" : "false",
@@ -128,7 +156,7 @@ export function makeJournal(d) {
         next.firstChild.focus();
       } },
       el("span", { class: "main" }, it.day + " - " + String(it.thing).replace(/_/g, " "),
-        it.ai_may_read ? el("span", { class: "journal-mark", title: "Your own AI may read this entry", "aria-label": "Your own AI may read this entry", text: MARK_SHORT }) : null), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
+        cardMark(it)), open ? null : el("span", { class: "journal-preview", text: preview(it.text) }));
     if (!open) return el("div", { class: "item journal-item" }, head);
     return el("div", { class: "item journal-item" }, head,
       promptText(it.prompt) ? el("div", { class: "journal-note", text: promptText(it.prompt) }) : null,
@@ -228,7 +256,7 @@ export function makeJournal(d) {
     return el("div", { class: "panel journal" },
       el("div", { class: "journal-bar" }, btn("Write an entry", d.add, "primary", { id: "add" }), info, d.footer()),
       notes, d.receipt(),
-      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search), smartRow(),
+      helpSlot, el("div", { class: "journal-searchbox" }, el("span", { class: "i-search", "aria-hidden": "true" }), search), smartRow(), readModeRow(),
       el("div", { class: "journal-scroll" }, list, more, tools),
       foot);
   }
