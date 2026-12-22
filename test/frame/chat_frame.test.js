@@ -163,11 +163,10 @@ describe("BasalMind's own reply (say)", () => {
     expect($("chat-box").disabled).toBe(false);
     expect(calls.length).toBe(before);      // no request of any kind carried it
   });
-  it("with an id: dropped once the pod's log holds a BasalMind row with that id, never drawn twice", async () => {
+  it("with an id: still drawn once, never dropped (the id is allowed but not used)", async () => {
     await unlockIt();
     dom.fromPage({ type: "say", id: "turn-00000007-a1", text: "Live line from BasalMind" });
     await tick();
-    expect(words().split("Live line from BasalMind").length - 1).toBe(1);
     routes["/panel/api/chat/intent"] = () => ({ ok: true });
     routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: "ok", ai_line: null });
     routes["/panel/api/chat/log"] = () => ({ turns: [{ seq: 5, role: "basalmind", id: "turn-00000007-a1", text: "Live line from BasalMind" }], held: null });
@@ -175,7 +174,7 @@ describe("BasalMind's own reply (say)", () => {
     await send();
     dom.fromPage(TURN());
     await tick(12);
-    expect(words().split("Live line from BasalMind").length - 1).toBe(0);
+    expect(words().split("Live line from BasalMind").length - 1).toBe(1);
   });
   it("refuses a say whose id is not a plain id", async () => {
     await unlockIt();
@@ -414,6 +413,7 @@ describe("report this answer", () => {
   const deadCell = () => dom.app.findAll((n) => n.attrs["data-cell"] != null).find((c) => !c.children.length);
   const MISSED = "That tap missed the buttons, so nothing was sent.", CLOSED = "Report is closed for this answer and nothing was sent. You can report another answer.";
   it("a tap on a dead cell closes the panel with a clear line, uses one opening, and nothing is sent", async () => {
+    await boot({ v2: true });
     await answered();
     const before = out().length;
     open().click();
@@ -430,7 +430,8 @@ describe("report this answer", () => {
     expect($("report-send")).not.toBeNull();
     expect(words()).not.toContain(MISSED);
   });
-  it("Cancel is always allowed, and after the second opening ends without Send Report is closed for that answer", async () => {
+  it("Cancel is always allowed, and after the second opening ends without Send Report is closed for that answer (IOv2 present)", async () => {
+    await boot({ v2: true });
     await answered();
     open().click();
     $("report-cancel").click();
@@ -438,6 +439,13 @@ describe("report this answer", () => {
     expect(words()).not.toContain(CLOSED);
     open().click();
     deadCell().click();
+    expect(words()).toContain(CLOSED);
+    expect(open()).toBeNull();
+  });
+  it("without IntersectionObserver v2 there is ONE opening per answer: a Cancel or a miss closes Report for that answer", async () => {
+    await answered();
+    open().click();
+    $("report-cancel").click();
     expect(words()).toContain(CLOSED);
     expect(open()).toBeNull();
   });
@@ -472,6 +480,7 @@ describe("report this answer", () => {
     $("report-send").click();
     await vi.advanceTimersByTimeAsync(10);
     expect(out().length).toBe(before);
+    expect(words()).toContain("Send did not go through. Try again.");
     expect($("report-send")).not.toBeNull();      // still open: no lockout
     dom.ioState.vis = true;
     dom.setSeen(true, true);      // the observer announces it again: the hold starts over

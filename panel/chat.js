@@ -68,6 +68,7 @@ const chat = makeChat({
   unlocked: () => token !== null,
   abort: () => { for (const c of [...inflight]) c.abort(); },
   visible: () => document.visibilityState !== "hidden" && inView,
+  strictView: () => freshView !== null,
   fresh: () => (freshView ? freshView() : Promise.resolve(document.visibilityState !== "hidden" && inView)),
   rand: () => crypto.getRandomValues(new Uint8Array(1))[0],
   isLost: (e) => e instanceof ApiError && e.status === 401,

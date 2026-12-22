@@ -46,11 +46,7 @@ export function makeChat(d) {
     const r = await d.api("/panel/api/chat/log", { method: "GET", auth: true });
     if (g !== gen) return false;
     held = r.held;
-    if (reseed) { items = seed(r.turns); loaded = true; loadFailed = false; } else {
-      // BasalMind's own reply is kept in the log once the next signed turn carries it: the live copy is then dropped so it is not drawn twice
-      const logged = new Set((Array.isArray(r.turns) ? r.turns : []).filter((t) => t && t.role === "basalmind" && typeof t.id === "string").map((t) => t.id));
-      if (logged.size) items = items.filter((it) => !(it.sayId && logged.has(it.sayId)));
-    }
+    if (reseed) { items = seed(r.turns); loaded = true; loadFailed = false; }
     return true;
   }
   async function open() {
@@ -144,7 +140,7 @@ export function makeChat(d) {
   // One reply of BasalMind's own. Drawn labelled BASALMIND, kept only on screen.
   function say(m) {
     if (!running && waiting) endWait();      // a line of BasalMind's never stops a turn that is running, and never reopens the box under it
-    push({ who: "basalmind", text: m.text, ...(m.id ? { sayId: m.id } : {}) });
+    push({ who: "basalmind", text: m.text });      // `id` is allowed in the message but not used here: the live line is a stand-in, an opened pod draws the log's own BasalMind rows
     d.render();
   }
   async function rules(m) {
@@ -202,7 +198,8 @@ export function makeChat(d) {
   //  - Send sits in one of nine cells of a 3x3 grid chosen with crypto.getRandomValues per opening, Cancel in another; the other seven cells are dead.
   //  - A MISS LOCKOUT: a tap on anything in the panel that is not Send or Cancel, or a Cancel inside the first two seconds, turns Report off for that answer. No retry loop.
   //  - The panel opens centred in the thread and at a random small vertical offset, never pinned to the scroll end.
-  const REPORT_HOLD_MS = 1000, GRID = 9, REPORT_OPENINGS = 2;
+  const REPORT_HOLD_MS = 1000, GRID = 9;
+  const reportOpenings = () => (d.strictView && d.strictView() ? 2 : 1);      // with IntersectionObserver v2 (a covered or moved frame is caught) two openings; without it ONE
   const REPORT_MISSED = "That tap missed the buttons, so nothing was sent.", REPORT_CLOSED = "Report is closed for this answer and nothing was sent. You can report another answer.";
   const now = d.now || (() => Date.now());
   let openedAt = 0, needCentre = false, offset = 0, sendCell = 0, cancelCell = 1;
@@ -215,7 +212,7 @@ export function makeChat(d) {
     reportTimer = setTimer(() => { reportTimer = null; if (g === gen && reporting && d.visible()) { reportReady = true; d.render(); } }, REPORT_HOLD_MS);
   }
   function openReport(it) {
-    if (it.reportOff || (it.reportOpens || 0) >= REPORT_OPENINGS) return;
+    if (it.reportOff || (it.reportOpens || 0) >= reportOpenings()) return;
     it.reportOpens = (it.reportOpens || 0) + 1;      // a miss, a Cancel and a Send all use up an opening
     it.reportNote = null;
     reporting = it;
@@ -231,7 +228,7 @@ export function makeChat(d) {
   function endOpening(note) {
     const it = reporting;
     closeReport();
-    if (it) { it.reportNote = (it.reportOpens || 0) >= REPORT_OPENINGS ? REPORT_CLOSED : note; if ((it.reportOpens || 0) >= REPORT_OPENINGS) it.reportOff = true; }
+    if (it) { it.reportNote = (it.reportOpens || 0) >= reportOpenings() ? REPORT_CLOSED : note; if ((it.reportOpens || 0) >= reportOpenings()) it.reportOff = true; }
     d.render();
   }
   function cancelReport() { endOpening(null); }
@@ -254,7 +251,7 @@ export function makeChat(d) {
     const it = reporting;
     if (!it || !reportReady || !d.unlocked() || (ev && ev.isTrusted === false)) return;      // a script-made click is not a tap
     // the frame must be truly visible NOW (IntersectionObserver v2 re-read at click time), not just when the hold ran: a click while it is moved or covered is ignored, no lockout
-    if (d.fresh && !(await d.fresh())) return;
+    if (d.fresh && !(await d.fresh())) { push({ who: "note", text: "Send did not go through. Try again." }); d.render(); return; }
     if (reporting !== it || !reportReady) return;
     closeReport();
     d.send({ type: "report", turn_id: it.turn_id, question: it.question, answer: it.text });
