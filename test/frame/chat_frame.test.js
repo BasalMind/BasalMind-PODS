@@ -39,9 +39,9 @@ function passkey() {
   routes["/panel/api/chat/log"] = () => ({ turns: [{ seq: 1, role: "user", text: "earlier question" }, { seq: 2, role: "assistant", text: "earlier answer" }], held: HELD });
 }
 const $ = (id) => dom.app.byId(id);
-async function boot() {
+async function boot(opts = {}) {
   vi.resetModules();
-  dom = installDom({ appOrigin: APP });
+  dom = installDom({ appOrigin: APP, ...opts });
   installFetch();
   passkey();
   mod = await import("../../panel/chat.js");
@@ -55,7 +55,7 @@ const send = async () => { $("chat-send").click(); await tick(12); };
 const words = () => dom.app.text();
 const out = () => dom.posted.map(([m]) => m);
 
-beforeEach(boot);
+beforeEach(() => boot());
 afterEach(() => { vi.useRealTimers(); });
 
 describe("locked", () => {
@@ -308,7 +308,7 @@ describe("report this answer", () => {
     expect($("report-question").text()).toBe("my question");
     expect($("report-answer").text()).toBe(SECRET);
     expect(out().length).toBe(before);
-    $("report-cancel").click();
+    $("report-cancel").click();      // too soon: Report is off for this answer
     expect(out().length).toBe(before);
     expect($("report-send")).toBeNull();
   });
@@ -343,22 +343,83 @@ describe("report this answer", () => {
     await vi.advanceTimersByTimeAsync(600);
     expect($("report-send").disabled).toBe(false);
   });
-  it("puts Send in one of at least four places, chosen at random per opening, with Cancel elsewhere", async () => {
-    const seen = new Set();
-    for (let i = 0; i < 60 && seen.size < 4; i++) {
+  it("with IntersectionObserver v2: asks for trackVisibility with a delay, and an invisible or covered frame never counts", async () => {
+    await boot({ v2: true });
+    await answered();
+    const io = dom.observers[0];
+    expect(io.opts.trackVisibility).toBe(true);
+    expect(io.opts.delay).toBeGreaterThanOrEqual(100);
+    dom.setSeen(true, false);      // on screen but covered or transparent
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect($("report-send").disabled).toBe(true);
+    dom.setSeen(true, true);
+    await vi.advanceTimersByTimeAsync(900);
+    expect($("report-send").disabled).toBe(true);
+    dom.setSeen(true, false);      // covered again mid-hold
+    await vi.advanceTimersByTimeAsync(2000);
+    expect($("report-send").disabled).toBe(true);
+    dom.setSeen(true, true);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect($("report-send").disabled).toBe(false);
+  });
+  it("puts Send in one of nine grid cells picked at random per opening, Cancel in another, and the rest are dead", async () => {
+    const send = new Set();
+    for (let i = 0; i < 200 && send.size < 9; i++) {
       await boot();
       await answered();
       open().click();
-      const panel = dom.app.find((n) => n.attrs["data-place"] != null);
-      seen.add(panel.attrs["data-place"]);
-      const rows = panel.children.filter((c) => c.className.startsWith("row"));
-      const sendRow = rows.findIndex((r) => r.byId("report-send"));
-      const cancelRow = rows.findIndex((r) => r.byId("report-cancel"));
-      const sameRowOrder = rows[sendRow].children.map((c) => c.attrs.id);
-      expect(sendRow >= 0 && cancelRow >= 0).toBe(true);
-      expect(sendRow !== cancelRow || sameRowOrder.length === 2).toBe(true);
+      const cells = dom.app.findAll((n) => n.attrs["data-cell"] != null);
+      expect(cells.length).toBe(9);
+      const withSend = cells.filter((c) => c.byId("report-send")), withCancel = cells.filter((c) => c.byId("report-cancel"));
+      expect(withSend.length).toBe(1);
+      expect(withCancel.length).toBe(1);
+      expect(withSend[0]).not.toBe(withCancel[0]);
+      expect(cells.filter((c) => !c.children.length).length).toBe(7);
+      send.add(withSend[0].attrs["data-cell"]);
     }
-    expect(seen.size).toBeGreaterThanOrEqual(4);
+    expect(send.size).toBe(9);
+  });
+  it("a tap on anything in the panel that is not Send or Cancel turns Report off for that answer, with no retry", async () => {
+    await answered();
+    open().click();
+    dom.app.findAll((n) => n.attrs["data-cell"] != null).find((c) => !c.children.length).click();
+    expect($("report-send")).toBeNull();
+    expect(words()).toContain("Report is off for this answer.");
+    expect(open()).toBeNull();
+    expect(out().filter((m) => m.type === "report").length).toBe(0);
+  });
+  it("a tap on the question text is also a miss", async () => {
+    await answered();
+    open().click();
+    $("report-question").click();
+    expect(words()).toContain("Report is off for this answer.");
+  });
+  it("Cancel inside the first two seconds turns Report off for that answer; after two seconds it only closes", async () => {
+    await answered();
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(500);
+    $("report-cancel").click();
+    expect(words()).toContain("Report is off for this answer.");
+    vi.useRealTimers();
+    await boot();
+    await answered();
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(2100);
+    $("report-cancel").click();
+    expect(words()).not.toContain("Report is off");
+    expect(open()).not.toBeNull();
+  });
+  it("opens centred (scrolled to the middle) and not pinned to the end", async () => {
+    await answered();
+    open().click();
+    const panel = dom.app.find((n) => n.className.includes("report"));
+    expect(panel.centred).toBe(1);
+    expect(Number.parseInt(panel.style.marginTop, 10)).toBeGreaterThanOrEqual(0);
+    expect(Number.parseInt(panel.style.marginTop, 10)).toBeLessThanOrEqual(40);
   });
   it("offers no report on the pod's older log lines or on BasalMind's lines, and a lock closes an open panel", async () => {
     await answered();

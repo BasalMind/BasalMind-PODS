@@ -191,11 +191,17 @@ export function makeChat(d) {
     const who = it.who === "me" ? "Me" : it.who === "basalmind" ? "BasalMind" : "Your Cloudflare AI";
     const reportable = it.who === "ai" && it.turn_id && it.question && it.text.length <= REPORT_ANSWER_MAX && it.question.length <= TEXT_MAX;
     return el("div", { class: "turn turn-" + it.who, role: it.help ? "alert" : null }, el("span", { class: "who", text: who }), el("p", { class: "turn-text", text: it.text }),
-      reportable && reporting !== it ? btn("Report this answer", () => { openReport(it); d.render(); }, "link", { class: "link report-open" }) : null);
+      reportable && it.reportOff ? el("p", { class: "chat-note", text: "Report is off for this answer." })
+        : reportable && reporting !== it ? btn("Report this answer", () => { openReport(it); d.render(); }, "link", { class: "link report-open" }) : null);
   };
-  // What a report would send, shown in full first. Only Send posts anything. Clickjacking hardening (Jonah 12-22; an accepted residual risk, FRAME-CONTRACT.md): Send stays off until the
-  // panel has been on screen for REPORT_HOLD_MS, the timer starts again whenever the frame was hidden or the panel changed, and Send sits in one of four places picked at random per opening.
-  const REPORT_HOLD_MS = 1000;
+  // What a report would send, shown in full first. Only Send posts anything. Clickjacking hardening (Jonah 12-22; the residual risk is in FRAME-CONTRACT.md):
+  //  - Send stays off until the frame has been truly visible (IntersectionObserver v2 where there is one) for REPORT_HOLD_MS; the hold starts again on any change of that.
+  //  - Send sits in one of nine cells of a 3x3 grid chosen with crypto.getRandomValues per opening, Cancel in another; the other seven cells are dead.
+  //  - A MISS LOCKOUT: a tap on anything in the panel that is not Send or Cancel, or a Cancel inside the first two seconds, turns Report off for that answer. No retry loop.
+  //  - The panel opens centred in the thread and at a random small vertical offset, never pinned to the scroll end.
+  const REPORT_HOLD_MS = 1000, REPORT_CANCEL_MIN_MS = 2000, GRID = 9;
+  const now = d.now || (() => Date.now());
+  let openedAt = 0, needCentre = false, offset = 0, sendCell = 0, cancelCell = 1;
   function stopReportTimer() { if (reportTimer) { clearTimer(reportTimer); reportTimer = null; } }
   function startReportTimer() {
     stopReportTimer();
@@ -205,20 +211,32 @@ export function makeChat(d) {
     reportTimer = setTimer(() => { reportTimer = null; if (g === gen && reporting && d.visible()) { reportReady = true; d.render(); } }, REPORT_HOLD_MS);
   }
   function openReport(it) {
+    if (it.reportOff) return;
     reporting = it;
-    reportPlace = d.rand() % 4;
+    sendCell = d.rand() % GRID;
+    cancelCell = (sendCell + 1 + (d.rand() % (GRID - 1))) % GRID;
+    offset = d.rand() % 41;
+    openedAt = now();
+    needCentre = true;
     startReportTimer();
   }
   function closeReport() { reporting = null; reportReady = false; stopReportTimer(); }
+  function lockOut() { if (reporting) reporting.reportOff = true; closeReport(); d.render(); }
+  function cancelReport() { if (now() - openedAt < REPORT_CANCEL_MIN_MS) lockOut(); else { closeReport(); d.render(); } }
   const reportPanel = () => {
     const send = btn("Send", () => sendReport(), "primary", { id: "report-send", disabled: !reportReady });
-    const cancel = btn("Cancel", () => { closeReport(); d.render(); }, "link", { id: "report-cancel" });
-    const layout = [[[[send, cancel], ""]], [[[cancel, send], ""]], [[[cancel], " row-end"], [[send], ""]], [[[send], ""], [[cancel], " row-end"]]][reportPlace];
-    return el("div", { class: "turn turn-note report", role: "group", "aria-label": "Report this answer", "data-place": String(reportPlace) },
+    const cancel = btn("Cancel", () => cancelReport(), "link", { id: "report-cancel" });
+    const cells = [];
+    for (let i = 0; i < GRID; i++) cells.push(el("div", { class: "report-cell", "data-cell": String(i) }, i === sendCell ? send : i === cancelCell ? cancel : null));
+    const panel = el("div", { class: "turn turn-note report", role: "group", "aria-label": "Report this answer", "data-place": String(sendCell) },
       el("p", { class: "turn-text", id: "report-line", text: REPORT_LINE }),
       el("span", { class: "who", text: "Your question" }), el("p", { class: "turn-text", id: "report-question", text: reporting.question }),
       el("span", { class: "who", text: "The answer" }), el("p", { class: "turn-text", id: "report-answer", text: reporting.text }),
-      ...layout.map(([kids, cls]) => el("div", { class: "row" + cls }, ...kids)));
+      el("div", { class: "report-grid" }, ...cells));
+    if (panel.style) panel.style.marginTop = offset + "px";      // CSSOM, not a style attribute (CSP)
+    // any tap that is not on Send or Cancel is a miss
+    panel.addEventListener("click", (ev) => { const id = ev && ev.target && ev.target.id; if (id !== "report-send" && id !== "report-cancel") lockOut(); });
+    return panel;
   };
   function sendReport() {
     const it = reporting;
@@ -232,6 +250,7 @@ export function makeChat(d) {
   return {
     open, submit, turn, say, rules, clear, askBasalMind, tryAgain,
     // the frame was hidden or shown (visibility / intersection): the hold starts again
+    takeCentre: () => { const v = needCentre && !!reporting; needCentre = false; return v; },
     visibilityChanged: () => { if (reporting) { startReportTimer(); d.render(); } },
     ready: () => loaded,
     // The conversation (a scrolling list) with the typing dots or the "could not answer" line at its end.

@@ -73,3 +73,5 @@ button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: 0.6; } }
 .row-end { justify-content: flex-end; }
 .report .row { margin-top: 0.4rem; }
+.report-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 52px; gap: 4px; margin-top: 0.5rem; }
+.report-cell { display: flex; align-items: center; justify-content: center; }

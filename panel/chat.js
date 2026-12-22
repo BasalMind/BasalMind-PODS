@@ -84,8 +84,16 @@ async function submitBox() {
 }
 
 document.addEventListener("visibilitychange", () => chat.visibilityChanged());
+// IntersectionObserver v2 where supported (trackVisibility): "visible" then also means not covered, not transparent, not filtered. Elsewhere plain intersection is all there is.
 if (typeof IntersectionObserver === "function") {
-  new IntersectionObserver((entries) => { inView = entries.some((e) => e.isIntersecting); chat.visibilityChanged(); }).observe(app);
+  const v2 = typeof IntersectionObserverEntry === "function" && "isVisible" in IntersectionObserverEntry.prototype;
+  if (v2) inView = false;      // not shown until the observer says so
+  const opts = v2 ? { threshold: [0.5], trackVisibility: true, delay: 100 } : { threshold: [0.5] };
+  new IntersectionObserver((entries) => {
+    const e = entries[entries.length - 1];
+    const next = !!e && e.isIntersecting && (!v2 || e.isVisible === true);
+    if (next !== inView) { inView = next; chat.visibilityChanged(); }
+  }, opts).observe(app);
 }
 const shell = el("div", { class: "chat-frame" });
 const threadHost = el("div", { class: "thread-host" });
@@ -111,7 +119,9 @@ function render() {
     lowHost.append(lockedLine());
   }
   const t = threadHost.firstChild;
-  if (t && atEnd) t.scrollTop = t.scrollHeight;
+  const rp = threadHost.querySelector ? threadHost.querySelector(".report") : null;
+  if (rp && chat.takeCentre()) rp.scrollIntoView({ block: "center" });      // opened centred, not pinned to the end
+  else if (t && atEnd && !rp) t.scrollTop = t.scrollHeight;
 }
 // The lock line: what the person needs to do, and why it is locked when that was not their own tap.
 function lockedLine() {
