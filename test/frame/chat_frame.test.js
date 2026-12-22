@@ -311,15 +311,53 @@ describe("report this answer", () => {
     expect(out().length).toBe(before);
     expect($("report-send")).toBeNull();
   });
-  it("Send posts one report of that answer and question, nothing else, and not twice", async () => {
+  it("Send posts one report of that answer and question, nothing else, and not twice, once it has been on screen for a second", async () => {
     await answered();
+    vi.useFakeTimers();
     open().click();
+    expect($("report-send").disabled).toBe(true);
+    $("report-send").click();
+    expect(out().filter((m) => m.type === "report").length).toBe(0);      // too soon: nothing
+    await vi.advanceTimersByTimeAsync(1100);
+    expect($("report-send").disabled).toBe(false);
     $("report-send").click();
     $("report-send")?.click();
     const reports = out().filter((m) => m.type === "report");
     expect(reports.length).toBe(1);
     expect(reports[0]).toEqual({ type: "report", turn_id: "turn-00000001", question: "my question", answer: SECRET });
     expect(ChatFrameOut.safeParse(reports[0]).success).toBe(true);
+    expect(words()).toContain("Sending to BasalMind.");
+  });
+  it("starts the second again whenever the frame was hidden, and Send never works while hidden", async () => {
+    await answered();
+    vi.useFakeTimers();
+    open().click();
+    await vi.advanceTimersByTimeAsync(600);
+    dom.setVisible(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect($("report-send").disabled).toBe(true);
+    dom.setVisible(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect($("report-send").disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(600);
+    expect($("report-send").disabled).toBe(false);
+  });
+  it("puts Send in one of at least four places, chosen at random per opening, with Cancel elsewhere", async () => {
+    const seen = new Set();
+    for (let i = 0; i < 60 && seen.size < 4; i++) {
+      await boot();
+      await answered();
+      open().click();
+      const panel = dom.app.find((n) => n.attrs["data-place"] != null);
+      seen.add(panel.attrs["data-place"]);
+      const rows = panel.children.filter((c) => c.className.startsWith("row"));
+      const sendRow = rows.findIndex((r) => r.byId("report-send"));
+      const cancelRow = rows.findIndex((r) => r.byId("report-cancel"));
+      const sameRowOrder = rows[sendRow].children.map((c) => c.attrs.id);
+      expect(sendRow >= 0 && cancelRow >= 0).toBe(true);
+      expect(sendRow !== cancelRow || sameRowOrder.length === 2).toBe(true);
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(4);
   });
   it("offers no report on the pod's older log lines or on BasalMind's lines, and a lock closes an open panel", async () => {
     await answered();
@@ -331,6 +369,106 @@ describe("report this answer", () => {
     $("lock").click();
     await tick();
     expect($("report-send")).toBeNull();
+  });
+});
+
+describe("the round trip, tighter", () => {
+  const submitOne = async (t = "one") => { type(t); await send(); };
+  it("reuses the same nonce for the same words, and a 409 counts as registered", async () => {
+    await unlockIt();
+    let n = 0;
+    routes["/panel/api/chat/intent"] = () => (n++ === 0 ? new Error("net") : { status: 409, body: {} });
+    await submitOne("same words");
+    expect(words()).toContain("That was not sent");
+    await send();
+    const intents = calls.filter((c) => c.path === "/panel/api/chat/intent");
+    expect(intents.length).toBe(2);
+    expect(intents[1].body.nonce).toBe(intents[0].body.nonce);
+    expect(out()[0].nonce).toBe(intents[0].body.nonce);      // the 409 went through as a success
+  });
+  it("says plainly when too many messages are waiting (429), and keeps the words in the box", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ status: 429, body: {} });
+    await submitOne("hello");
+    expect(words()).toContain("Too many messages are waiting");
+    expect($("chat-box").value).toBe("hello");
+    expect(out()).toEqual([]);
+  });
+  it("draws a BasalMind row of the pod's log as BasalMind, never as me or the AI", async () => {
+    routes["/panel/api/chat/log"] = () => ({ turns: [{ seq: 1, role: "user", text: "q1" }, { seq: 2, role: "basalmind", text: "from BasalMind" }, { seq: 3, role: "assistant", text: "a1" }], held: HELD });
+    await unlockIt();
+    const lines = dom.app.findAll ? [] : [];
+    const turn = dom.app.find((n) => n.className === "turn turn-basalmind");
+    expect(turn).not.toBeNull();
+    expect(turn.text()).toContain("BasalMind");
+    expect(turn.text()).toContain("from BasalMind");
+    expect(lines).toEqual([]);
+  });
+  it("a say while a turn is running does not reopen the box, and does not end the running turn", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    let finish;
+    routes["/panel/api/chat/turn"] = () => new Promise((r) => { finish = r; });
+    await submitOne("hi");
+    dom.fromPage(TURN());
+    await tick();
+    dom.fromPage({ type: "say", text: "BasalMind line" });
+    await tick();
+    expect($("chat-box").disabled).toBe(true);
+    finish({ status: "reply", text: SECRET, ai_line: null });
+    await tick(12);
+    expect(words()).toContain(SECRET);
+    expect($("chat-box").disabled).toBe(false);
+  });
+  it("ignores a turn that arrives after the 60 s wait ran out", async () => {
+    await unlockIt();
+    vi.useFakeTimers();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    type("hi");
+    $("chat-send").click();
+    await vi.waitFor(() => expect(out().length).toBe(1));
+    await vi.advanceTimersByTimeAsync(61_000);
+    dom.fromPage(TURN("turn-late0001"));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(calls.some((c) => c.path === "/panel/api/chat/turn")).toBe(false);
+  });
+  it("Try again after need_bundle sends the same words again, reusing no spent turn", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "need_bundle" });
+    await submitOne("again please");
+    dom.fromPage(TURN());
+    await tick(12);
+    expect($("try-again")).not.toBeNull();
+    $("try-again").click();
+    await tick(12);
+    expect(out().filter((m) => m.type === "submit").length).toBe(2);
+    expect(out()[1].text).toBe("again please");
+  });
+  it("sends on the Enter key, not on Shift+Enter, and keeps only the newest two hundred lines and twenty BasalMind lines", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    type("by enter");
+    const box = $("chat-box");
+    box.fire("keydown", { key: "Enter", shiftKey: true });
+    await tick();
+    expect(out()).toEqual([]);
+    box.fire("keydown", { key: "Enter", shiftKey: false });
+    await tick(12);
+    expect(out().map((m) => m.type)).toEqual(["submit"]);
+    for (let i = 0; i < 230; i++) dom.fromPage({ type: "say", text: "line " + i });
+    await tick();
+    let said = 0;
+    dom.app.walk((n) => { if (n.className === "turn turn-basalmind") said++; });
+    expect(said).toBe(20);
+  });
+  it("shows a mixed read mode as mixed and offers both ways out", async () => {
+    routes["/panel/api/ai-read-mode"] = () => ({ mode: "mixed" });
+    await unlockIt();
+    $("read-mode-open").click();
+    expect(words()).toContain("reads a mix");
+    expect($("read-marked")).not.toBeNull();
+    expect($("read-widen")).not.toBeNull();
   });
 });
 

@@ -29,12 +29,18 @@ export function parseIn(d) {
 export function makeChat(d) {
   const { el, btn } = d;
   const setTimer = d.setTimer || ((f, ms) => setTimeout(f, ms)), clearTimer = d.clearTimer || ((t) => clearTimeout(t));
-  let reporting = null, items = [], held = null, loaded = false, loadFailed = false, busy = false, running = false, waiting = null, fail = null, clearing = false, error = "", gen = 0;
+  let reporting = null, reportReady = false, reportTimer = null, reportPlace = 0, intent = null, items = [], held = null, loaded = false, loadFailed = false, busy = false, running = false, waiting = null, fail = null, clearing = false, error = "", gen = 0;
   const seen = new Set();
 
   const post = (path, body, timeout) => d.api(path, { body, auth: true, ...(timeout ? { timeout } : {}) });
-  const push = (item) => { items.push(item); while (items.length > ITEMS_MAX) items.shift(); };
-  const seed = (turns) => turns.filter((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.text === "string" && t.text).map((t) => ({ who: t.role === "user" ? "me" : "ai", text: t.text }));
+  const SAY_KEEP = 20;      // BasalMind's lines kept on screen: the newest twenty
+  const push = (item) => {
+    items.push(item);
+    if (reporting) startReportTimer();
+    while (items.length > ITEMS_MAX) items.shift();
+    if (item.who === "basalmind") { const said = items.filter((x) => x.who === "basalmind"); if (said.length > SAY_KEEP) items.splice(items.indexOf(said[0]), 1); }
+  };
+  const seed = (turns) => turns.filter((t) => t && (t.role === "user" || t.role === "assistant" || t.role === "basalmind") && typeof t.text === "string" && t.text).map((t) => ({ who: t.role === "user" ? "me" : t.role === "basalmind" ? "basalmind" : "ai", text: t.text }));
 
   // The pod's own log. `reseed` draws it (after an unlock); otherwise only the held hash is refreshed, so BasalMind's lines already drawn stay.
   async function load(g, reseed) {
@@ -76,18 +82,22 @@ export function makeChat(d) {
     error = "";
     fail = null;
     d.render();
-    let nonce;
+    // The same words tried again reuse the same one-time number, so a retry never uses up a second place; "already registered" (409) is as good as registered.
+    if (!intent || intent.text !== text) intent = { text, nonce: d.nonce() };
+    const nonce = intent.nonce;
     try {
-      nonce = d.nonce();
       await post("/panel/api/chat/intent", { nonce, text_sha256: await d.sha256(text) });
     } catch (e) {
       if (g !== gen) return false;
-      busy = false;
-      error = "That was not sent. Try again.";
-      d.render();
-      return false;
+      if (!(e && e.status === 409)) {
+        busy = false;
+        error = e && e.status === 429 ? "Too many messages are waiting. Wait a minute, then try again." : "That was not sent. Try again.";
+        d.render();
+        return false;
+      }
     }
     if (g !== gen) return false;
+    intent = null;
     if (!again) push({ who: "me", text });
     waiting = { text, timer: setTimer(() => expire(g), CORE_WAIT_MS) };
     d.send({ type: "submit", nonce, text, held });
@@ -132,7 +142,7 @@ export function makeChat(d) {
 
   // One reply of BasalMind's own. Drawn labelled BASALMIND, kept only on screen.
   function say(m) {
-    endWait();
+    if (!running && waiting) endWait();      // a line of BasalMind's never stops a turn that is running, and never reopens the box under it
     push({ who: "basalmind", text: m.text });
     d.render();
   }
@@ -168,7 +178,7 @@ export function makeChat(d) {
       await post("/panel/api/chat/clear", {});
       if (g !== gen) return;
       items = [];
-      reporting = null;
+      closeReport();
       fail = null;
       error = "";
     } catch (e) {
@@ -183,25 +193,48 @@ export function makeChat(d) {
     const who = it.who === "me" ? "Me" : it.who === "basalmind" ? "BasalMind" : "Your Cloudflare AI";
     const reportable = it.who === "ai" && it.turn_id && it.question && it.text.length <= REPORT_ANSWER_MAX && it.question.length <= TEXT_MAX;
     return el("div", { class: "turn turn-" + it.who, role: it.help ? "alert" : null }, el("span", { class: "who", text: who }), el("p", { class: "turn-text", text: it.text }),
-      reportable && reporting !== it ? btn("Report this answer", () => { reporting = it; d.render(); }, "link", { class: "link report-open" }) : null);
+      reportable && reporting !== it ? btn("Report this answer", () => { openReport(it); d.render(); }, "link", { class: "link report-open" }) : null);
   };
-  // What a report would send, shown in full first. Only Send posts anything.
-  const reportPanel = () => el("div", { class: "turn turn-note report", role: "group", "aria-label": "Report this answer" },
-    el("p", { class: "turn-text", id: "report-line", text: REPORT_LINE }),
-    el("span", { class: "who", text: "Your question" }), el("p", { class: "turn-text", id: "report-question", text: reporting.question }),
-    el("span", { class: "who", text: "The answer" }), el("p", { class: "turn-text", id: "report-answer", text: reporting.text }),
-    el("div", { class: "row" }, btn("Send", () => sendReport(), "primary", { id: "report-send" }), btn("Cancel", () => { reporting = null; d.render(); }, "link", { id: "report-cancel" })));
+  // What a report would send, shown in full first. Only Send posts anything. Clickjacking hardening (Jonah 12-22; an accepted residual risk, FRAME-CONTRACT.md): Send stays off until the
+  // panel has been on screen for REPORT_HOLD_MS, the timer starts again whenever the frame was hidden or the panel changed, and Send sits in one of four places picked at random per opening.
+  const REPORT_HOLD_MS = 1000;
+  function stopReportTimer() { if (reportTimer) { clearTimer(reportTimer); reportTimer = null; } }
+  function startReportTimer() {
+    stopReportTimer();
+    reportReady = false;
+    if (!reporting || !d.visible()) return;
+    const g = gen;
+    reportTimer = setTimer(() => { reportTimer = null; if (g === gen && reporting && d.visible()) { reportReady = true; d.render(); } }, REPORT_HOLD_MS);
+  }
+  function openReport(it) {
+    reporting = it;
+    reportPlace = d.rand() % 4;
+    startReportTimer();
+  }
+  function closeReport() { reporting = null; reportReady = false; stopReportTimer(); }
+  const reportPanel = () => {
+    const send = btn("Send", () => sendReport(), "primary", { id: "report-send", disabled: !reportReady });
+    const cancel = btn("Cancel", () => { closeReport(); d.render(); }, "link", { id: "report-cancel" });
+    const layout = [[[[send, cancel], ""]], [[[cancel, send], ""]], [[[cancel], " row-end"], [[send], ""]], [[[send], ""], [[cancel], " row-end"]]][reportPlace];
+    return el("div", { class: "turn turn-note report", role: "group", "aria-label": "Report this answer", "data-place": String(reportPlace) },
+      el("p", { class: "turn-text", id: "report-line", text: REPORT_LINE }),
+      el("span", { class: "who", text: "Your question" }), el("p", { class: "turn-text", id: "report-question", text: reporting.question }),
+      el("span", { class: "who", text: "The answer" }), el("p", { class: "turn-text", id: "report-answer", text: reporting.text }),
+      ...layout.map(([kids, cls]) => el("div", { class: "row" + cls }, ...kids)));
+  };
   function sendReport() {
     const it = reporting;
-    if (!it || !d.unlocked()) return;
-    reporting = null;
+    if (!it || !reportReady || !d.unlocked()) return;
+    closeReport();
     d.send({ type: "report", turn_id: it.turn_id, question: it.question, answer: it.text });
-    push({ who: "note", text: "Sent to BasalMind." });
+    push({ who: "note", text: "Sending to BasalMind." });
     d.render();
   }
 
   return {
     open, submit, turn, say, rules, clear, askBasalMind, tryAgain,
+    // the frame was hidden or shown (visibility / intersection): the hold starts again
+    visibilityChanged: () => { if (reporting) { startReportTimer(); d.render(); } },
     ready: () => loaded,
     // The conversation (a scrolling list) with the typing dots or the "could not answer" line at its end.
     thread() {
@@ -233,8 +266,9 @@ export function makeChat(d) {
       loaded = loadFailed = running = clearing = false;
       fail = null;
       error = "";
-      reporting = null;
+      closeReport();
       seen.clear();
+      intent = null;
     },
     status: () => ({ busy, waiting: waiting !== null, fail: fail !== null, loaded, loadFailed, held, items: items.length }),
   };

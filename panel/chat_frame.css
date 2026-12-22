@@ -71,3 +71,5 @@ button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .dots i:nth-child(3) { animation-delay: 0.4s; }
 @keyframes pod-dot { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: 0.6; } }
+.row-end { justify-content: flex-end; }
+.report .row { margin-top: 0.4rem; }

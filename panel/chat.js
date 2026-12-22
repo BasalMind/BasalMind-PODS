@@ -62,10 +62,13 @@ const sha256 = async (text) => [...new Uint8Array(await crypto.subtle.digest("SH
 const nonce = () => toB64u(crypto.getRandomValues(new Uint8Array(16)));      // 22 characters
 
 const app = document.getElementById("app");
+let inView = true;      // the frame is on screen (IntersectionObserver where there is one)
 const chat = makeChat({
   el, btn, send, api, render: () => render(), sha256, nonce,
   unlocked: () => token !== null,
   abort: () => { for (const c of [...inflight]) c.abort(); },
+  visible: () => document.visibilityState !== "hidden" && inView,
+  rand: () => crypto.getRandomValues(new Uint8Array(1))[0],
   isLost: (e) => e instanceof ApiError && e.status === 401,
 });
 
@@ -81,6 +84,10 @@ async function submitBox() {
   render();
 }
 
+document.addEventListener("visibilitychange", () => chat.visibilityChanged());
+if (typeof IntersectionObserver === "function") {
+  new IntersectionObserver((entries) => { inView = entries.some((e) => e.isIntersecting); chat.visibilityChanged(); }).observe(app);
+}
 const shell = el("div", { class: "chat-frame" });
 const threadHost = el("div", { class: "thread-host" });
 const lowHost = el("div", { class: "low-host" });
@@ -124,12 +131,13 @@ function summaryLine() {
 // What the person's own AI may read. NARROWING (to only the entries they mark) is a pod-drawn choice here that needs a fresh passkey tap bound to the mode (PODS /panel/api/ai-read-mode).
 // WIDENING (to everything except Off-limits) is never done inside this frame: a frame tap could be overlaid by the page around it. The strip only asks the page to open the pod's own
 // top-level space (open_pod_tab, no words); the tap that widens happens there. Nothing BasalMind sends can change the mode.
+// DRAFT words, including the mixed line.
 function readModeLine() {
-  const wide = readMode === "all_but_off_limits";
-  const now = readMode === null ? "What my Cloudflare AI reads: not known right now." : wide ? "My Cloudflare AI reads everything except Off-limits." : "My Cloudflare AI reads only the entries I mark.";
+  const wide = readMode === "all_but_off_limits", mixed = readMode === "mixed";
+  const now = readMode === null ? "What my Cloudflare AI reads: not known right now." : mixed ? "My Cloudflare AI reads a mix: some of everything, some only marked entries." : wide ? "My Cloudflare AI reads everything except Off-limits." : "My Cloudflare AI reads only the entries I mark.";
   return el("div", { class: "strip strip-lock" }, el("span", { class: "strip-note" + (readMsg ? " error" : ""), role: readMsg ? "alert" : null, text: readMsg || now }),
-    wide ? btn("Only marked", () => chooseReadMode("marked_only"), "link", { id: "read-marked", disabled: readBusy })
-      : btn("Change in my space", () => { picking = false; send({ type: "open_pod_tab", facet: "journal" }); render(); }, "link", { id: "read-widen" }),
+    wide || mixed ? btn("Only marked", () => chooseReadMode("marked_only"), "link", { id: "read-marked", disabled: readBusy }) : null,
+    !wide ? btn("Change in my space", () => { picking = false; send({ type: "open_pod_tab", facet: "journal" }); render(); }, "link", { id: "read-widen" }) : null,
     btn("Back", () => { picking = false; readMsg = ""; render(); }, "link", { id: "read-back" }));
 }
 async function loadReadMode() {
