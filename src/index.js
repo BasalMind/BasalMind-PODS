@@ -21,6 +21,7 @@ import { MODES as READ_MODES } from "./ai_read_mode.js";
 import { createPanelAuth, setupPanelTables, PanelError, appOrigin, podOriginOf } from "./panel_auth.js";
 import { ASSETS } from "./panel_assets.generated.js";
 import { chatTurn, clearLog, readLog, reconcile, takeRules } from "./chat_turn.js";
+import { ensureTurns, registerIntent } from "./chat_handoff.js";
 import { SPEC_CID, PANEL_FACETS } from "../schema/dist/bundle.js";
 
 // InventoryFacet is retired (pod-kernel-2: the generic FacetStore replaces it).
@@ -76,6 +77,7 @@ const ROUTES = [
   { method: "POST", re: /^\/panel\/api\/ai-read-mode(\/begin)?$/, auth: "session", mode: "panel" },
   { method: "GET", re: /^\/panel\/api\/chat\/log$/, auth: "session", mode: "panel" },
   { method: "POST", re: /^\/panel\/api\/chat\/(turn|clear)$/, auth: "session", mode: "panel", readMax: 48 * 1024 },
+  { method: "POST", re: /^\/panel\/api\/chat\/intent$/, auth: "session", mode: "panel", readMax: 1024 },
   { method: "POST", re: /^\/panel\/api\/chat\/rules$/, auth: "session", mode: "panel", readMax: 320 * 1024, maxBody: 320 * 1024 },
 ];
 
@@ -755,6 +757,13 @@ export class PodRoot extends DurableObject {
     app.post("/panel/api/chat/turn", sess((c, b) => chatTurn({ ctx: this.ctx, env: this.env, sql, facet: reach, publicKeys: this.registryAuthorityKeys(), origin: podOriginOf(this.env)?.origin }, b)));
     app.post("/panel/api/chat/rules", sess((c, b) => takeRules(sql, b.file, Date.now())));
     app.post("/panel/api/chat/clear", sess(() => clearLog(this.ctx, sql)));
+    // The person pressed Send in the pod's own box (FRAME-CONTRACT v2): only the hash of their words is kept, for 10 minutes, at most 8 open.
+    app.post("/panel/api/chat/intent", sess((c, b) => {
+      ensureTurns(sql);
+      const r = registerIntent(sql, b, Date.now());
+      if (r.error) throw new PanelError(r.status, r.error);
+      return r;
+    }));
     app.get("/panel/api/chat/log", sess(() => readLog(sql, reach)));
     // Seamless own-AI read mode (src/ai_read_mode.js): read by any unlocked session; set only with a FRESH passkey tap bound to the mode. Both
     // facets get the same mode; if the second write fails the first is put back (two facet objects, so not one transaction); if even that fails, GET

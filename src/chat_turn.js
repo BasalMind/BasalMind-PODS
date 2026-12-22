@@ -8,7 +8,7 @@
 // What is kept: the message, the reply and the ids of every entry the reply could have drawn on, also through earlier replies. A reply goes as soon as one of
 // them is un-marked, edited or deleted (reconcile). Nothing here is sent to BasalMind or written to a log.
 import { guardReply } from "./chat_reply_guard.js";
-import { ensureTurns, heldBundle, keepBundle, takeTurn, verifyHandoff } from "./chat_handoff.js";
+import { ensureTurns, heldBundle, keepBundle, takeIntent, takeTurn, verifyHandoff } from "./chat_handoff.js";
 import { ensureRules, loadRules, PINNED, acceptRules } from "./chat_rules.js";
 import { makeChatFloor } from "./chat_floor.js";
 import { buildMessages, historyWindow, newSessionId, PASSAGES_MAX, readAnswer, runArgs } from "./chat_prompt.js";
@@ -142,6 +142,7 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   if (!turn) return { status: "refused" };
   if (turn.needBundle) return { status: "need_bundle" };
   if (!takeTurn(sql, turn, seconds)) return { status: "refused" };
+  if (!takeIntent(sql, turn, started)) return { status: "refused" };      // not typed in this pod's own box, or already answered
   keepBundle(sql, turn);
 
   const end = (answer, usage = {}, why = null) => {

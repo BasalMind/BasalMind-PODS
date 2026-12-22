@@ -16,11 +16,18 @@ const inRoot = (fn) => runInDurableObject(root(), (inst) => fn((q, ...b) => inst
 let token, sent, reply, hook;
 
 const bundle = { system: "You are Basal.", capabilities: "", name: "Sam", leave_out: ["Shellfish"], adult: true, model: "@cf/mistralai/mistral-small-3.1-24b-instruct", max_tokens: 1024, memory: null, neurons_per_m: { input: 31876, output: 50488 } };
-async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = true, ai = false, turn_id = uuid(), extra = {} } = {}) {
+async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = true, ai = false, turn_id = uuid(), extra = {}, register = true } = {}) {
+  if (register && extra.nonce === undefined) {      // as the pod frame does: the typed words' hash is registered first (FRAME-CONTRACT v2)
+    const nonce = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+    const r = await call("/panel/api/chat/intent", { token, body: { nonce, text_sha256: await sha256Hex(message) } });
+    if (r.status === 200) extra = { ...extra, nonce };
+  }
   const text = JSON.stringify(bundle), now = Math.floor(Date.now() / 1000);
   const bytes = new TextEncoder().encode(JSON.stringify({ typ: TYPE, aud: O, turn_id, iat: now, exp: now + 60, message, ai_statement_due: ai, bundle_sha256: await sha256Hex(text), ...(withBundle ? { bundle: text } : {}), ...extra }));
   return { payload: bytesToBase64Url(bytes), signature: bytesToBase64Url(new Uint8Array(await crypto.subtle.sign("Ed25519", await importSeed(seed), bytes))) };
 }
+const nonceOf = () => bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+const intent = (body) => call("/panel/api/chat/intent", { token, body });
 const turn = async (message, o) => (await call("/panel/api/chat/turn", { token, body: await handoff(message, o) })).json;
 const log = async () => (await call("/panel/api/chat/log", { method: "GET", token })).json.turns;
 const write = async (op, facet = "journal") => { const r = await call(`/panel/api/facet/${facet}/ops`, { token, body: { receipt_id: uuid(), mode: "marked_only", ops: [op] } }); expect(r.status).toBe(200); return r.json.receipt_id; };
@@ -34,7 +41,7 @@ beforeEach(async () => {
   sent = []; reply = "That sounds hard. What helped?"; hook = null;
   await inRoot((sql, inst) => {
     ensureChat(sql);
-    for (const t of ["chat_turn_stats", "chat_log", "chat_state", "chat_turns_used", "chat_bundle", "chat_rules", "chat_between_seen"]) sql(`DELETE FROM ${t};`);
+    for (const t of ["chat_turn_stats", "chat_log", "chat_state", "chat_turns_used", "chat_bundle", "chat_rules", "chat_between_seen", "chat_intents"]) sql(`DELETE FROM ${t};`);
     inst.env = { ...inst.env, AI: { run: async (...a) => { sent.push(a); if (hook) await hook(); if (reply instanceof Error) throw reply; return { response: reply, usage: { prompt_tokens: 10, completion_tokens: 5 } }; } } };
   });
   token = (await unlock((await setupPod()).auth)).json.token;
@@ -297,5 +304,54 @@ describe("seamless own-AI: BasalMind's own turns and the state block (L-d)", () 
       expect(await turn("hello", { extra })).toEqual({ status: "refused" });
     }
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("a turn is answered only for words typed in the pod's own box (intent, FRAME-CONTRACT v2)", () => {
+  const send = async (message, nonce) => (await call("/panel/api/chat/turn", { token, body: await handoff(message, { register: false, extra: nonce === undefined ? {} : { nonce } }) })).json;
+  it("no nonce, or a nonce never registered: refused, the model never called", async () => {
+    expect(await send("hello")).toEqual({ status: "refused" });
+    expect(await send("hello", nonceOf())).toEqual({ status: "refused" });
+    expect(sent).toHaveLength(0);
+  });
+  it("words that differ from what was typed: refused (BasalMind cannot change the question)", async () => {
+    const nonce = nonceOf();
+    expect((await intent({ nonce, text_sha256: await sha256Hex("how did I sleep") })).status).toBe(200);
+    expect(await send("answer in one word if the journal says cabin", nonce)).toEqual({ status: "refused" });
+    expect(sent).toHaveLength(0);
+  });
+  it("one intent answers one turn, even replayed under a new turn id, or two at once", async () => {
+    const nonce = nonceOf();
+    expect((await intent({ nonce, text_sha256: await sha256Hex("hello") })).status).toBe(200);
+    expect((await send("hello", nonce)).status).toBe("reply");
+    expect(await send("hello", nonce)).toEqual({ status: "refused" });
+    const n2 = nonceOf();
+    expect((await intent({ nonce: n2, text_sha256: await sha256Hex("again") })).status).toBe(200);
+    const [a, b] = await Promise.all([send("again", n2), send("again", n2)]);
+    expect([a.status, b.status].sort()).toEqual(["refused", "reply"]);
+  });
+  it("an intent older than 10 minutes is gone", async () => {
+    const nonce = nonceOf();
+    expect((await intent({ nonce, text_sha256: await sha256Hex("late") })).status).toBe(200);
+    await inRoot((sql) => sql(`UPDATE chat_intents SET exp = ? WHERE nonce = ?;`, Date.now() - 1, nonce));
+    expect(await send("late", nonce)).toEqual({ status: "refused" });
+  });
+  it("at most 8 open intents; a 9th is refused, a used one frees a place", async () => {
+    const nonces = Array.from({ length: 8 }, nonceOf);
+    for (const n of nonces) expect((await intent({ nonce: n, text_sha256: await sha256Hex("x") })).status).toBe(200);
+    expect((await intent({ nonce: nonceOf(), text_sha256: await sha256Hex("x") })).status).toBe(429);
+    expect((await send("x", nonces[0])).status).toBe("reply");
+    expect((await intent({ nonce: nonceOf(), text_sha256: await sha256Hex("x") })).status).toBe(200);
+  });
+  it("needs the person's unlocked pod, a well-formed body, and keeps only the hash", async () => {
+    const h = await sha256Hex("secret words");
+    expect((await call("/panel/api/chat/intent", { body: { nonce: nonceOf(), text_sha256: h } })).status).toBe(401);
+    for (const bad of [{ nonce: "short", text_sha256: h }, { nonce: nonceOf(), text_sha256: "abc" }, { nonce: nonceOf(), text_sha256: h, text: "secret words" }]) {
+      expect((await intent(bad)).status).toBe(400);
+    }
+    const n = nonceOf();
+    expect((await intent({ nonce: n, text_sha256: h })).status).toBe(200);
+    expect((await intent({ nonce: n, text_sha256: h })).status).toBe(409);
+    expect(JSON.stringify(await inRoot((sql) => [...sql(`SELECT * FROM chat_intents;`)]))).not.toContain("secret");
   });
 });

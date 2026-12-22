@@ -17,6 +17,13 @@ export const BETWEEN_MAX = 8;
 export const BETWEEN_TEXT_MAX = 800;
 export const BETWEEN_TOTAL_MAX = 4000;
 export const CONTEXT_MAX = 2000;
+// Turn intents (FRAME-CONTRACT v2, R2 on PODS #33): the person types in the POD's own box. On Send the pod frame registers {nonce, sha256(text)}
+// here; a signed turn is answered only if it names an open intent AND its message hashes to that intent's text. BasalMind signs every turn, so
+// without this it could ask the person's AI anything; with it, BasalMind can only drop a turn, never invent or change one.
+export const INTENT_TTL_MS = 10 * 60 * 1000;
+export const INTENTS_OPEN_MAX = 8;
+const NONCE_RE = /^[A-Za-z0-9_-]{22}$/;      // 16 random bytes, base64url
+const SHA_RE = /^[0-9a-f]{64}$/;
 function readBetween(v) {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v) || v.length > BETWEEN_MAX) return null;
@@ -82,18 +89,40 @@ export async function verifyHandoff(body, { publicKeys, origin, now, held = null
     if (typeof text !== "string" || (await sha256Hex(text)) !== doc.bundle_sha256) return null;
     const bundle = readBundle(text);
     if (!bundle) return null;
+    const nonce = doc.nonce === undefined ? null : doc.nonce;      // a turn naming no intent parses, and chat_turn.js refuses it (takeIntent)
+    if (nonce !== null && (typeof nonce !== "string" || !NONCE_RE.test(nonce))) return null;
     const between = readBetween(doc.between);
     const context = readContext(doc.context);
     if (between === null || !context.ok) return null;      // a malformed field is refused whole: BasalMind answers instead
     return { turnId: doc.turn_id, exp: doc.exp, message: doc.message, aiStatementDue: doc.ai_statement_due !== false, bundleSha256: doc.bundle_sha256, bundleText: text, bundle,
-      between, context: context.value };
+      between, context: context.value, nonce, messageSha256: await sha256Hex(doc.message) };
   } catch (e) {
     return null;
   }
 }
 
+// Session-authed (the person's unlocked pod frame). -> { ok, exp } | throws-free { error }. Never stores the text, only its hash.
+export function registerIntent(sql, body, nowMs) {
+  const nonce = body?.nonce, hash = body?.text_sha256;
+  if (typeof nonce !== "string" || !NONCE_RE.test(nonce) || typeof hash !== "string" || !SHA_RE.test(hash) || Object.keys(body).some((k) => !["nonce", "text_sha256"].includes(k))) {
+    return { status: 400, error: "bad_intent" };
+  }
+  sql(`DELETE FROM chat_intents WHERE exp <= ?;`, nowMs);
+  if ([...sql(`SELECT count(*) AS n FROM chat_intents;`)][0].n >= INTENTS_OPEN_MAX) return { status: 429, error: "too_many_intents" };
+  const exp = nowMs + INTENT_TTL_MS;
+  if (![...sql(`INSERT INTO chat_intents (nonce, text_sha256, exp) VALUES (?, ?, ?) ON CONFLICT (nonce) DO NOTHING RETURNING nonce;`, nonce, hash, exp)].length) return { status: 409, error: "intent_exists" };
+  return { ok: true, exp };
+}
+
+// Atomic: one statement both checks and removes, so two turns naming one intent can never both pass. A hash mismatch also burns nothing.
+export function takeIntent(sql, turn, nowMs) {
+  if (typeof turn.nonce !== "string") return false;
+  return [...sql(`DELETE FROM chat_intents WHERE nonce = ? AND text_sha256 = ? AND exp > ? RETURNING nonce;`, turn.nonce, turn.messageSha256, nowMs)].length === 1;
+}
+
 export function ensureTurns(sql) {
   sql(`CREATE TABLE IF NOT EXISTS chat_turns_used (turn_id TEXT PRIMARY KEY, exp INTEGER NOT NULL) STRICT;`);
+  sql(`CREATE TABLE IF NOT EXISTS chat_intents (nonce TEXT PRIMARY KEY, text_sha256 TEXT NOT NULL, exp INTEGER NOT NULL) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS chat_bundle (id INTEGER PRIMARY KEY CHECK (id = 1), sha256 TEXT NOT NULL, body TEXT NOT NULL) STRICT;`);
 }
 
