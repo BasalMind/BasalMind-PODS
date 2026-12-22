@@ -42,6 +42,7 @@ const ALARM_RETRY_MS = 60 * 60 * 1000;
 export const PURGE_SLACK_MS = 1000;      // purge() keeps a copy exactly as old as the window, so the alarm fires just after it
 
 const DEFS = { health, money, memoir, journal, plans };
+export const DEFS_FOR_TEST = DEFS;      // test/panel/export_all.test.js: a defined facet must be in the person's export once it is a panel facet
 // Facets a person can empty in one step (with a fresh passkey tap, src/index.js).
 export const ERASABLE_FACETS = ["journal"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -380,7 +381,7 @@ export class FacetStore extends DurableObject {
   async exportTables(facet) {
     this.ensure(facet);
     const out = {};
-    for (const [name, rows] of Object.entries(dumpTables((q, ...b) => this.sql(q, ...b), FACET_EXCLUDED(facet)))) out[`${facet}/${name}`] = rows;
+    for (const [name, rows] of Object.entries(dumpTables((q, ...b) => this.sql(q, ...b), FACET_EXCLUDED(facet), { strict: true }))) out[`${facet}/${name}`] = rows;
     return out;
   }
 

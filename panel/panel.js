@@ -350,7 +350,11 @@ function footerEl() {
     { class: "footer" },
     btn("Lock", doLock, "link"),
     btn("Devices", doDevices, "link"),
-    FRAMED && QUIET_FACETS.includes(S.facet) ? null : btn("Add a device", doAddDevice, "link")
+    FRAMED && QUIET_FACETS.includes(S.facet) ? null : btn("Add a device", doAddDevice, "link"),
+    FRAMED ? null : btn(X.busy ? EXPORT_COPY.busy : EXPORT_COPY.button, doExport, "link", { id: "download-all", disabled: X.busy }),
+    FRAMED ? null : el("span", { class: "note", text: EXPORT_COPY.undo_note }),
+    !FRAMED && X.error ? el("span", { class: "error", role: "alert", id: "export-error", text: X.error }) : null,
+    !FRAMED && X.url ? el("span", { class: "row", id: "export-ready" }, el("span", { text: EXPORT_COPY.ready }), el("a", { id: "export-save", class: "link", href: X.url, download: "my-pod-data.jsonl", text: EXPORT_COPY.save, onclick: () => setTimeout(exportDone, 60000) })) : null
   );
 }
 
@@ -938,16 +942,39 @@ async function readModeChange(mode) {
 }
 
 // ---------- download all my data (src/index.js /panel/api/export; pod-export-1) ----------
-// A fresh passkey tap bound to purpose "export", only in the pod's own tab (the journal draws the button there only). The file goes to this browser and nowhere else.
-async function exportAll() {
-  const begin = await api("/panel/api/export/begin", { auth: true, body: {} });
-  const a = await assertion(begin);
-  const text = await api("/panel/api/export", { auth: true, body: { assertion: a }, raw: true, timeout: 5 * TIMEOUT_MS });
-  const link = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/jsonl" })), download: "my-pod-data.jsonl" });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+// Facet-neutral: one button in the footer of the pod's own tab (never in BasalMind's frame), for every facet. A fresh passkey tap bound to purpose "export"; the file goes to this
+// browser and nowhere else. Once the file is ready the person taps "Save my file": a download started after a passkey prompt and a long fetch can be refused (iPhone Safari), a tap is not.
+const EXPORT_WAIT_MS = 120000;
+const X = { busy: false, error: "", url: null };
+const EXPORT_COPY = {
+  button: "Download all my data",
+  busy: "Preparing your file...",
+  save: "Save my file",
+  ready: "Your file is ready.",
+  undo_note: "Changes from the last 24 hours that you can still undo are not included.",
+  refused: "The pod did not give your file. It needs a fresh tap on this device. Nothing was downloaded. Try again.",
+  net: "The connection dropped or took too long, so no file was made. Nothing was downloaded. Try again.",
+};
+function exportDone() {
+  if (X.url) URL.revokeObjectURL(X.url);
+  X.url = null;
+}
+async function doExport() {
+  if (X.busy) return;
+  exportDone();
+  X.busy = true;
+  X.error = "";
+  render();
+  try {
+    const begin = await api("/panel/api/export/begin", { auth: true, body: {} });
+    const a = await assertion(begin);
+    const text = await api("/panel/api/export", { auth: true, body: { assertion: a }, raw: true, timeout: EXPORT_WAIT_MS });
+    X.url = URL.createObjectURL(new Blob([text], { type: "text/jsonl" }));
+  } catch (e) {
+    X.error = e instanceof NetError ? EXPORT_COPY.net : EXPORT_COPY.refused;
+  }
+  X.busy = false;
+  render();
 }
 
 const journal = makeJournal({
@@ -955,7 +982,7 @@ const journal = makeJournal({
   topUrl: "/open/journal",
   el, btn, render: () => render(), footer: () => footerEl(), receipt: () => { renderReceipt(); return receiptEl; },
   items: () => (S.data && S.data.lists ? S.data.lists.entries || [] : []),
-  add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll, exportAll,
+  add: () => openForm("entries", "add", null), edit: (it) => openForm("entries", "set", it), remove: (it) => doRemove("entries", it), eraseAll,
 });
 
 // ---------- plans (cutback-journal-1) ----------

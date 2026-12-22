@@ -265,7 +265,7 @@ describe("GET /export (owner-only)", () => {
     const manifest = JSON.parse(text.split("\n")[0]);
     expect(Object.keys(manifest.tables).filter((t) => t.includes("/"))).toEqual([]);      // facet tables are namespaced "<facet>/<table>"
     expect(text).not.toContain("SIGNED-ROUTE-MUST-NOT-SEE-THIS");
-    for (const never of ["passkeys", "panel_meta", "failed_unlocks", "log_ack"]) expect(Object.keys(manifest.tables)).not.toContain(never);
+    expect(manifest.not_included).toBeUndefined();      // the signed route's manifest is exactly as it was
   });
 
   it("rejects a forged owner signature", async () => {

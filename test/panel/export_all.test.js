@@ -3,7 +3,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
 import { call, setupPod, unlock, uuid, resetPod, PANEL_POD } from "./helpers.js";
-import { dumpTables, buildExport } from "../../src/export.js";
+import { dumpTables, buildExport, EXCLUDED_TABLES, PANEL_ROOT_EXCLUDED } from "../../src/export.js";
 import { sha256Hex } from "../../src/encoding.js";
 
 const store = (f) => env.FACET_STORE.get(env.FACET_STORE.idFromName(f));
@@ -20,10 +20,16 @@ const tapFor = async (auth, challenge, top) => {
   return { challenge, credential_id: a.credentialId, client_data_json: a.clientDataJSON, authenticator_data: a.authenticatorData, signature: a.signature };
 };
 
+// an assertion whose clientDataJSON has no crossOrigin field at all (R2: this once got a full export)
+const bareTap = async (auth, challenge) => {
+  const a = await auth.get({ challenge, origin: PANEL_POD.origin });
+  return { challenge, credential_id: a.credentialId, client_data_json: a.clientDataJSON, authenticator_data: a.authenticatorData, signature: a.signature };
+};
+
 async function ready() {
   const s = await setupPod();
   const token = (await unlock(s.auth)).json.token;
-  const op = (f, o) => call(`/panel/api/facet/${f}/ops`, { token, body: { receipt_id: uuid(), ops: [o] } });
+  const op = (f, o) => call(`/panel/api/facet/${f}/ops`, { token, body: { receipt_id: uuid(), mode: "marked_only", ops: [o] } });
   const entry = async (text, extra = {}) => { const id = uuid(); expect((await op("journal", { op: "add", list: "entries", id, value: { thing: "alcohol", day: "2026-12-22", text, ...extra } })).status).toBe(200); return id; };
   const plan = async (list, text, extra = {}) => { const id = uuid(); expect((await op("plans", { op: "add", list, id, value: { text, ...extra } })).status).toBe(200); return id; };
   const tap = async (purposePath, top = true) => {
@@ -68,6 +74,41 @@ describe("download all my data", () => {
     }
   });
 
+  it("includes what BasalMind sent about the person (chat_bundle) and their own use (chat_turn_stats); never the chat bookkeeping; says what it leaves out", async () => {
+    const p = await ready();
+    await runInDurableObject(root(), async (inst, state) => {
+      state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS chat_bundle (id INTEGER PRIMARY KEY CHECK (id = 1), sha256 TEXT NOT NULL, body TEXT NOT NULL) STRICT;`);
+      state.storage.sql.exec(`INSERT INTO chat_bundle VALUES (1, 'abc', 'preferred name: Sam');`);
+      state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS chat_turn_stats (seq INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL, outcome TEXT NOT NULL, ms INTEGER NOT NULL) STRICT;`);
+      state.storage.sql.exec(`INSERT INTO chat_turn_stats (turn_id, outcome, ms) VALUES ('t1', 'ok', 5);`);
+      state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS chat_intents (id TEXT PRIMARY KEY) STRICT;`);
+      state.storage.sql.exec(`CREATE TABLE IF NOT EXISTS chat_between_seen (id TEXT PRIMARY KEY) STRICT;`);
+    });
+    const r = await p.download();
+    const tables = Object.keys(parse(r.text)[0].tables);
+    expect(tables).toEqual(expect.arrayContaining(["chat_bundle", "chat_turn_stats"]));
+    expect(tables).not.toContain("chat_intents");
+    expect(tables).not.toContain("chat_between_seen");
+    expect(rowsOf(r.text, "chat_bundle")[0].body).toBe("preferred name: Sam");
+    const notIncluded = parse(r.text)[0].not_included;
+    expect(notIncluded.map((n) => n.why).join(" ")).toContain("Changes from the last 24 hours that you can still undo are not included.");
+    expect(notIncluded.map((n) => n.why).join(" ")).toMatch(/Security bookkeeping, not included/);
+  });
+
+  it("a ten-megabyte journal comes out whole", { timeout: 90000 }, async () => {
+    const p = await ready();
+    await p.entry("seed so the facet exists");
+    const big = "x".repeat(4800);
+    await runInDurableObject(store("journal"), async (inst) => {
+      for (let i = 0; i < 2200; i++) inst.sql(`INSERT INTO journal_entries (id, thing, day, text, updated_at) VALUES (?, 'alcohol', '2026-12-22', ?, 1);`, `big-${i}`, big);
+    });
+    const r = await p.download();
+    expect(r.status).toBe(200);
+    expect(r.text.length).toBeGreaterThan(10 * 1000 * 1000);
+    const manifest = parse(r.text.slice(0, r.text.indexOf("\n")) )[0];
+    expect(manifest.tables["journal/journal_entries"].rows).toBe(2201);
+  });
+
   it("every panel facet is in the file, including one that was never touched", async () => {
     const p = await ready();
     const r = await p.download();
@@ -99,6 +140,8 @@ describe("download all my data", () => {
     await p.entry("Mine");
     expect((await call("/panel/api/export", { token: p.token, body: {} })).status).toBeGreaterThanOrEqual(400);
     expect((await call("/panel/api/export", { token: p.token, body: { assertion: await p.tap("/panel/api/facet/journal/erase/begin") } })).status).toBeGreaterThanOrEqual(400);
+    const b = await call("/panel/api/export/begin", { body: {}, token: p.token });
+    expect((await call("/panel/api/export", { token: p.token, body: { assertion: await bareTap(p.s.auth, b.json.challenge) } })).status).toBe(401);      // no crossOrigin field: refused
     expect((await p.download({ top: false })).status).toBe(401);      // the iframe shape: BasalMind's page could lay something over the tap
     expect((await call("/panel/api/export", { body: { assertion: await p.tap("/panel/api/export/begin") } })).status).toBe(401);      // no session
     const a = await p.tap("/panel/api/export/begin");
@@ -112,6 +155,16 @@ describe("download all my data", () => {
     expect((await p.download()).status).toBe(200);
     const rows = await runInDurableObject(root(), async (inst, state) => [...state.storage.sql.exec(`SELECT kind, detail FROM access_log WHERE kind = 'pod_exported';`)]);
     expect(rows).toEqual([{ kind: "pod_exported", detail: "{}" }]);
+  });
+
+  it("fails if a facet is defined (DEFS) but missing from the export: money and memoir join the file the day they are enabled", async () => {
+    const { PANEL_FACETS } = await import("../../schema/dist/bundle.js");
+    const defs = Object.keys((await import("../../src/facet_store.js")).DEFS_FOR_TEST ?? {});
+    const p = await ready();
+    const manifest = parse((await p.download()).text)[0];
+    const exported = new Set(Object.keys(manifest.tables).filter((t) => t.includes("/")).map((t) => t.split("/")[0]));
+    for (const f of Object.keys(PANEL_FACETS)) expect(exported.has(f), f).toBe(true);
+    for (const f of defs) expect(exported.has(f) || !Object.hasOwn(PANEL_FACETS, f), f).toBe(true);      // a defined facet that is enabled must be exported
   });
 
   it("a table a facet gains later is exported by default", async () => {
@@ -134,10 +187,21 @@ describe("download all my data", () => {
   });
 });
 
+describe("the two exclusion lists", () => {
+  it("the signed GET /export keeps its list EXACTLY (nothing the panel export changed leaks into it)", () => {
+    expect([...EXCLUDED_TABLES].sort()).toEqual(["chat_bundle", "chat_state", "chat_turn_stats", "chat_turns_used", "consumed_grants", "grant_failures", "panel_sessions", "request_nonces", "used_challenges"]);
+  });
+  it("the panel list adds the device / bookkeeping tables and takes chat_bundle and chat_turn_stats back in", () => {
+    for (const t of ["passkeys", "panel_meta", "failed_unlocks", "log_ack", "chat_intents", "chat_between_seen", "panel_sessions", "used_challenges", "request_nonces"]) expect(PANEL_ROOT_EXCLUDED.has(t), t).toBe(true);
+    for (const t of ["chat_bundle", "chat_turn_stats", "chat_log", "access_log"]) expect(PANEL_ROOT_EXCLUDED.has(t), t).toBe(false);
+  });
+});
+
 describe("dumpTables", () => {
   it("refuses a BLOB value instead of writing a corrupt file", () => {
     const sql = (q) => (q.includes("sqlite_master") ? [{ name: "t" }] : [{ id: 1, vec: new Uint8Array([1, 2]).buffer }]);
-    expect(() => dumpTables(sql, new Set())).toThrow(/BLOB/);
+    expect(() => dumpTables(sql, new Set(), { strict: true })).toThrow(/BLOB/);      // the panel export
+    expect(() => dumpTables(sql, new Set())).not.toThrow();      // the signed route behaves as it always did
   });
   it("buildExport keeps the v1 format", async () => {
     const out = await buildExport({ podId: "p", generatedAt: "t", tables: { "journal/x": [{ a: 1 }] } });

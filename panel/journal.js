@@ -51,7 +51,6 @@ export const NOT_DELETED = "Nothing was deleted. Try again.";
 export const DELETE_UNSURE = "We couldn't confirm whether your entries were deleted. Open your journal again to check.";
 // A journal entry is for its writer only: no browser or add-on spelling service is offered the words (an enhanced spell check sends them out).
 export const PRIVATE_INPUT = { autocomplete: "off", spellcheck: "false", autocorrect: "off", autocapitalize: "off", writingsuggestions: "false", "data-gramm": "false", "data-gramm_editor": "false" };
-const EXPORT_ALL_FAILED = "Your file could not be made. Nothing was downloaded. Try again.";
 const DELETE_ALL_ASK = "Delete every journal entry? This cannot be undone here. Cloudflare keeps recovery copies for up to 30 days.";
 
 // An on/off switch with its state in words, used for "may my own AI read this" and "keep this off-limits". Off unless the person turns it on;
@@ -238,18 +237,6 @@ export function makeJournal(d) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  // Download all my data (pod-export-1): every facet's own copy, plus the device list, as one file; a fresh passkey tap, in the pod's own tab only.
-  let exporting = false, exportError = "";
-  async function doExportAll() {
-    if (exporting) return;
-    exporting = true;
-    exportError = "";
-    d.render();
-    try { await d.exportAll(); } catch (e) { exportError = EXPORT_ALL_FAILED; }
-    exporting = false;
-    d.render();
-  }
-
   async function doErase() {
     error = "";
     try {
@@ -287,14 +274,12 @@ export function makeJournal(d) {
       ? el("div", { class: "journal-help" }, el("p", { text: DELETE_ALL_ASK }), el("div", { class: "error", role: "alert", text: error }),
           el("div", { class: "row" }, btn("Delete all entries", doErase, "danger", { id: "erase-yes" }), btn("Keep them", () => { asking = false; error = ""; d.render(); }, "", { id: "erase-no" })))
       : el("div", { class: "row" },
-          d.framed ? null : btn("Download my journal", () => download(exportText(d.items()), "text/plain", "my-journal.txt"), "link", { id: "download" }),
-          d.framed ? null : btn(exporting ? "Preparing your file..." : "Download all my data", doExportAll, "link", { id: "download-all", disabled: exporting }),
-          d.framed ? null : btn("Download everything (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
-          exportError ? el("span", { class: "error", role: "alert", id: "export-error", text: exportError }) : null,
+          d.framed ? null : btn("Download my journal (text)", () => download(exportText(d.items()), "text/plain", "my-journal.txt"), "link", { id: "download" }),
+          d.framed ? null : btn("Download my journal (JSON)", () => download(exportJson(d.items()), "application/json", "my-journal.json"), "link", { id: "download-json" }),
           btn("Delete all", () => { asking = true; d.render(); document.getElementById("erase-yes").scrollIntoView({ block: "center" }); }, "link", { id: "erase" }));
     const notes = el("div", { class: "journal-about" },
       el("p", { class: "journal-note", text: NOTE_NOT_STORED }), el("p", { class: "journal-note", text: NOTE_SECURE }), el("p", { class: "journal-note", text: d.smart && d.smart.on ? NOTE_SEARCH_SMART : NOTE_SEARCH }),
-      d.framed ? el("p", { class: "journal-note", text: "To download your data, open your pod in its own tab." }) : null);
+      d.framed ? el("p", { class: "journal-note", text: "To download your entries, open your pod in its own tab." }) : null);
     notes.hidden = !about;
     const info = el("button", { type: "button", class: "icon-btn", id: "about", "aria-label": "About this journal", title: "About this journal", "aria-expanded": about ? "true" : "false",
       onclick: () => { about = !about; notes.hidden = !about; info.setAttribute("aria-expanded", about ? "true" : "false"); } }, el("span", { class: "i-info", "aria-hidden": "true", text: "i" }));

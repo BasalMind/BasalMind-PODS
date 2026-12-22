@@ -503,7 +503,7 @@ export function createPanelAuth({ sql, storage, env, serviceKey = () => null, no
   // Download all my data (pod-export-1): a fresh passkey tap even while unlocked, and ONLY in the pod's own top-level tab (not BasalMind's frame: a page there could lay something over the tap).
   // The data goes to the person's own browser and nowhere else; BasalMind's page never receives it.
   async function confirmExport(s, assertion) {
-    await verifyPasskeyAssertion(assertion, "export", "top", s.credentialId);
+    await verifyPasskeyAssertion(assertion, "export", "top-strict", s.credentialId);      // crossOrigin must be present AND false: an assertion with no such field is refused (R2)
   }
 
   // Seamless own-AI read mode (src/ai_read_mode.js): a fresh passkey tap even while unlocked, its challenge bound to this session's passkey AND

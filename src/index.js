@@ -14,7 +14,7 @@ import { createKeyResolver, parsePinnedPrincipals } from "./principal_keys.js";
 import { verifyDidLog, extractClaimedScid, activeUpdateKeys, extendsLog, storedEntries, InvalidDidLog, MAX_DID_LOG_BYTES } from "./did_log.js";
 import { ensureServiceKey } from "./service_key.js";
 import { bytesToBase64Url } from "./encoding.js";
-import { dumpTables, buildExport } from "./export.js";
+import { dumpTables, buildExport, PANEL_ROOT_EXCLUDED, PANEL_NOT_INCLUDED } from "./export.js";
 import { InventoryFacet } from "./facets/inventory/index.js";
 import { FacetStore, FacetError, isPanelFacet, ERASABLE_FACETS, UNDO_WINDOW_MS, READ_MODE_FACETS } from "./facet_store.js";
 import { MODES as READ_MODES } from "./ai_read_mode.js";
@@ -420,7 +420,7 @@ export class PodRoot extends DurableObject {
   // The person's whole copy for the PANEL export (pod-export-1): the pod root's tables, every facet's own tables, and a small devices list (a hint of each passkey, never its key).
   // Facet data leaves the pod ONLY here, after a fresh passkey tap in the pod's own tab, as a download in the person's own browser. The signed GET /export below stays pod-root-only.
   async collectPanelExportTables() {
-    const tables = await this.collectExportTables();
+    const tables = dumpTables((q, ...b) => this.sql(q, ...b), PANEL_ROOT_EXCLUDED, { strict: true });      // its own exclusion list: the signed route keeps EXCLUDED_TABLES
     for (const facet of Object.keys(PANEL_FACETS)) Object.assign(tables, await this.facetCall("exportTables", facet));
     tables.devices = [...this.sql(`SELECT substr(credential_id, 1, 6) AS id_hint, created_at, last_used_at, disabled_at FROM passkeys ORDER BY created_at;`)];
     return tables;
@@ -797,7 +797,7 @@ export class PodRoot extends DurableObject {
       await P.confirmExport(s, b.assertion);
       // a panel-mode pod has no pod_meta row (that is the signed-mode pod's): its own DID names the file
       const podId = [...this.sql(`SELECT pod_id FROM pod_meta WHERE singleton = 1;`)][0]?.pod_id ?? [...this.sql(`SELECT did FROM panel_meta WHERE singleton = 1;`)][0]?.did ?? "unknown";
-      const body = await buildExport({ podId, generatedAt: new Date().toISOString(), tables: await this.collectPanelExportTables() });
+      const body = await buildExport({ podId, generatedAt: new Date().toISOString(), tables: await this.collectPanelExportTables(), notIncluded: PANEL_NOT_INCLUDED });
       await P.appendLog("pod_exported", s.credentialId.slice(0, 6), {});      // that it happened, never what was in it
       return new Response(body, { status: 200, headers: { "content-type": "text/jsonl; charset=utf-8", "content-disposition": 'attachment; filename="my-pod-data.jsonl"' } });
     }));
