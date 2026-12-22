@@ -200,7 +200,8 @@ describe("the panel page", () => {
 
 describe("the two exclusion lists", () => {
   it("the signed GET /export keeps its list EXACTLY (nothing the panel export changed leaks into it)", () => {
-    expect([...EXCLUDED_TABLES].sort()).toEqual(["chat_bundle", "chat_state", "chat_turn_stats", "chat_turns_used", "consumed_grants", "grant_failures", "panel_sessions", "request_nonces", "used_challenges"]);
+    // + chat_intents, chat_between_seen (PODS #34, R1 L1): own-AI bookkeeping leaves by neither export.
+    expect([...EXCLUDED_TABLES].sort()).toEqual(["chat_between_seen", "chat_bundle", "chat_intents", "chat_state", "chat_turn_stats", "chat_turns_used", "consumed_grants", "grant_failures", "panel_sessions", "request_nonces", "used_challenges"]);
   });
   it("the panel list adds the device / bookkeeping tables and takes chat_bundle and chat_turn_stats back in", () => {
     for (const t of ["passkeys", "panel_meta", "failed_unlocks", "log_ack", "chat_intents", "chat_between_seen", "panel_sessions", "used_challenges", "request_nonces"]) expect(PANEL_ROOT_EXCLUDED.has(t), t).toBe(true);
