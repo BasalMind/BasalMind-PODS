@@ -25,9 +25,24 @@ export const LOG_MAX = 400;                               // messages and replie
 
 const rows = (sql, q, ...b) => [...sql(q, ...b)];
 
+// BasalMind's own turns in the same thread go into the history once each (by id + role), oldest first, so a reply knows what BasalMind just said or saved.
+// Only BasalMind's words and the person's own messages: nothing here comes from this pod, and nothing goes back.
+export function takeBetween(ctx, sql, between, at) {
+  if (!between || !between.length) return;
+  ctx.storage.transactionSync(() => {
+    for (const t of between) {
+      const fresh = rows(sql, `INSERT INTO chat_between_seen (id, role) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id;`, t.id, t.role).length;
+      if (fresh) sql(`INSERT INTO chat_log (role, text, at) VALUES (?, ?, ?);`, t.role === "user" ? "user" : "assistant", t.text, at);
+    }
+    sql(`DELETE FROM chat_between_seen WHERE rowid <= (SELECT max(rowid) FROM chat_between_seen) - ?;`, LOG_MAX);
+    sql(`DELETE FROM chat_log WHERE seq <= (SELECT max(seq) FROM chat_log) - ?;`, LOG_MAX);
+  });
+}
+
 export function ensureChat(sql) {
   ensureTurns(sql);
   ensureRules(sql);
+  sql(`CREATE TABLE IF NOT EXISTS chat_between_seen (id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (id, role));`);
   sql(`CREATE TABLE IF NOT EXISTS chat_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL CHECK (role IN ('user', 'assistant')), text TEXT NOT NULL, at INTEGER NOT NULL) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS chat_log_sources (seq INTEGER NOT NULL, facet TEXT NOT NULL, entry_id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (seq, facet, entry_id)) STRICT;`);
   sql(`CREATE TRIGGER IF NOT EXISTS chat_log_deleted AFTER DELETE ON chat_log BEGIN DELETE FROM chat_log_sources WHERE seq = OLD.seq; END;`);
@@ -147,6 +162,7 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   } catch (e) {
     return end({ status: "unavailable" }, {}, "marks");
   }
+  takeBetween(ctx, sql, turn.between, started);      // kept on clear (chat_between_seen survives), so a cleared chat never gets old turns back
   const passages = await passagesFor(facet, turn.message);
   const earlier = historyWindow(rows(sql, `SELECT seq, role, text FROM chat_log ORDER BY seq;`));
   // Everything this reply could have drawn on: what it is shown now, and what the earlier replies it is shown were shown.
@@ -156,7 +172,7 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   const shown = new Set(earlier.map((t) => t.seq));
   for (const s of rows(sql, `SELECT * FROM chat_log_sources;`)) if (shown.has(s.seq)) add({ facet: s.facet, entry_id: s.entry_id, hash: s.hash });
 
-  const messages = buildMessages({ bundle: turn.bundle, turns: earlier, passages, message: turn.message });
+  const messages = buildMessages({ bundle: turn.bundle, turns: earlier, passages, message: turn.message, context: turn.context });
   const reserved = worstCase(turn.bundle, messages);
   const day = reserveNeurons(sql, reserved);
   if (day === null) return end({ status: "limit" }, {}, "neurons");

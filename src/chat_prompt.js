@@ -36,10 +36,15 @@ export function historyWindow(turns) {
   return turns.slice(from);
 }
 
-export function buildMessages({ bundle, turns = [], passages = [], message }) {
+// The state block's label comes from core (BLOCKS["context"]); a core that has not exported it yet gets this fallback, never a missing block.
+const CONTEXT_LABEL = LABEL.context || "TRUE RIGHT NOW";
+export const CONTEXT_CHARS = 2000;
+
+export function buildMessages({ bundle, turns = [], passages = [], message, context = null }) {
   const head = [bundle.system, block(LABEL.bundle, bundleText(bundle))];
   const shown = passages.slice(0, PASSAGES_MAX).map((p) => `[${p.kind === "plan" ? "plan" : `journal, ${data(p.day, 10)}`}] ${data(p.text, PASSAGE_CHARS)}`);
   const tail = [];
+  if (context) tail.push(block(CONTEXT_LABEL, data(context, CONTEXT_CHARS)));      // changes during a day: tail only, so the head stays cached
   if (shown.length) tail.push(block(LABEL.passages, shown.join("\n\n")));
   tail.push(block(LABEL.message, data(message, 8000)));
   return [

@@ -16,9 +16,9 @@ const inRoot = (fn) => runInDurableObject(root(), (inst) => fn((q, ...b) => inst
 let token, sent, reply, hook;
 
 const bundle = { system: "You are Basal.", capabilities: "", name: "Sam", leave_out: ["Shellfish"], adult: true, model: "@cf/mistralai/mistral-small-3.1-24b-instruct", max_tokens: 1024, memory: null, neurons_per_m: { input: 31876, output: 50488 } };
-async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = true, ai = false, turn_id = uuid() } = {}) {
+async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = true, ai = false, turn_id = uuid(), extra = {} } = {}) {
   const text = JSON.stringify(bundle), now = Math.floor(Date.now() / 1000);
-  const bytes = new TextEncoder().encode(JSON.stringify({ typ: TYPE, aud: O, turn_id, iat: now, exp: now + 60, message, ai_statement_due: ai, bundle_sha256: await sha256Hex(text), ...(withBundle ? { bundle: text } : {}) }));
+  const bytes = new TextEncoder().encode(JSON.stringify({ typ: TYPE, aud: O, turn_id, iat: now, exp: now + 60, message, ai_statement_due: ai, bundle_sha256: await sha256Hex(text), ...(withBundle ? { bundle: text } : {}), ...extra }));
   return { payload: bytesToBase64Url(bytes), signature: bytesToBase64Url(new Uint8Array(await crypto.subtle.sign("Ed25519", await importSeed(seed), bytes))) };
 }
 const turn = async (message, o) => (await call("/panel/api/chat/turn", { token, body: await handoff(message, o) })).json;
@@ -34,7 +34,7 @@ beforeEach(async () => {
   sent = []; reply = "That sounds hard. What helped?"; hook = null;
   await inRoot((sql, inst) => {
     ensureChat(sql);
-    for (const t of ["chat_turn_stats", "chat_log", "chat_state", "chat_turns_used", "chat_bundle", "chat_rules"]) sql(`DELETE FROM ${t};`);
+    for (const t of ["chat_turn_stats", "chat_log", "chat_state", "chat_turns_used", "chat_bundle", "chat_rules", "chat_between_seen"]) sql(`DELETE FROM ${t};`);
     inst.env = { ...inst.env, AI: { run: async (...a) => { sent.push(a); if (hook) await hook(); if (reply instanceof Error) throw reply; return { response: reply, usage: { prompt_tokens: 10, completion_tokens: 5 } }; } } };
   });
   token = (await unlock((await setupPod()).auth)).json.token;
@@ -264,5 +264,38 @@ describe("seamless own-AI read mode reaches the model only as the person set it 
       for (const k of Object.keys(bundle)) delete bundle[k];
       Object.assign(bundle, before);
     }
+  });
+});
+
+describe("seamless own-AI: BasalMind's own turns and the state block (L-d)", () => {
+  const between = [{ id: "core-turn-0001", role: "user", text: "I am vegetarian" }, { id: "core-turn-0001", role: "basalmind", text: "I saved that you are vegetarian." }];
+  it("BasalMind's turns go into the history once each, before the new message", async () => {
+    await turn("what did I just save?", { extra: { between } });
+    expect(sent[0][1].messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(prompt()).toContain("I saved that you are vegetarian.");
+    await turn("and now?", { extra: { between } });      // the same ids again: not repeated
+    expect((await log()).map((t) => t.text).filter((t) => t === "I saved that you are vegetarian.")).toHaveLength(1);
+  });
+  it("a cleared chat never gets BasalMind's old turns back", async () => {
+    await turn("hello", { extra: { between } });
+    expect((await call("/panel/api/chat/clear", { token, body: {} })).json).toEqual({ ok: true });
+    await turn("hi again", { extra: { between } });
+    expect(prompt()).not.toContain("vegetarian");
+  });
+  it("the state block goes in the last message, never the cached start", async () => {
+    await turn("plan my week", { extra: { context: "This week's menu: none planned yet." } });
+    const m = sent[0][1].messages;
+    expect(m[0].content).not.toContain("none planned");
+    expect(m.at(-1).content).toContain("none planned");
+    await turn("again");
+    expect(JSON.stringify(sent[1][1].messages)).not.toContain("none planned");      // absent = not shown, never "nothing"
+  });
+  it("a malformed field refuses the whole turn (BasalMind answers)", async () => {
+    for (const extra of [{ between: [{ id: "x", role: "user", text: "hi" }] }, { between: [{ id: "core-turn-0002", role: "pod", text: "hi" }] },
+      { between: Array.from({ length: 9 }, (_, i) => ({ id: "core-turn-000" + i, role: "user", text: "hi" })) }, { between: [{ id: "core-turn-0003", role: "user", text: "x".repeat(801) }] },
+      { between: "not a list" }, { context: "x".repeat(2001) }, { context: 5 }]) {
+      expect(await turn("hello", { extra })).toEqual({ status: "refused" });
+    }
+    expect(sent).toHaveLength(0);
   });
 });

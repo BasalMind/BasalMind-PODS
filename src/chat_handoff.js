@@ -10,6 +10,31 @@ export const MAX_TOKENS = 1024;
 const MODEL_RE = /^@cf\/[a-z0-9._-]+\/[a-z0-9._-]+$/;
 const TURN_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
+// Seamless own-AI (DESIGN-SEAMLESS, L-d). Both ride inside the signed turn document, so they are bound to this turn_id, its expiry and its one use.
+// between: the turns BasalMind answered in the same thread since this pod last answered, so its history matches what the person sees. context: what is true
+// now (set-up, this week's menu), shown in the tail block; absent = unknown, never "nothing".
+export const BETWEEN_MAX = 8;
+export const BETWEEN_TEXT_MAX = 800;
+export const BETWEEN_TOTAL_MAX = 4000;
+export const CONTEXT_MAX = 2000;
+function readBetween(v) {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > BETWEEN_MAX) return null;
+  let total = 0;
+  const out = [];
+  for (const t of v) {
+    if (!isObject(t) || typeof t.id !== "string" || !TURN_RE.test(t.id) || !["user", "basalmind"].includes(t.role)) return null;
+    if (typeof t.text !== "string" || !t.text.trim() || t.text.length > BETWEEN_TEXT_MAX) return null;
+    total += t.text.length;
+    out.push({ id: t.id, role: t.role, text: t.text });
+  }
+  return total > BETWEEN_TOTAL_MAX ? null : out;
+}
+function readContext(v) {
+  if (v === undefined || v === null) return { ok: true, value: null };
+  return typeof v === "string" && v.length <= CONTEXT_MAX ? { ok: true, value: v.trim() || null } : { ok: false };
+}
+
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const textOrNull = (v) => v === null || v === undefined || typeof v === "string";
 
@@ -57,7 +82,11 @@ export async function verifyHandoff(body, { publicKeys, origin, now, held = null
     if (typeof text !== "string" || (await sha256Hex(text)) !== doc.bundle_sha256) return null;
     const bundle = readBundle(text);
     if (!bundle) return null;
-    return { turnId: doc.turn_id, exp: doc.exp, message: doc.message, aiStatementDue: doc.ai_statement_due !== false, bundleSha256: doc.bundle_sha256, bundleText: text, bundle };
+    const between = readBetween(doc.between);
+    const context = readContext(doc.context);
+    if (between === null || !context.ok) return null;      // a malformed field is refused whole: BasalMind answers instead
+    return { turnId: doc.turn_id, exp: doc.exp, message: doc.message, aiStatementDue: doc.ai_statement_due !== false, bundleSha256: doc.bundle_sha256, bundleText: text, bundle,
+      between, context: context.value };
   } catch (e) {
     return null;
   }

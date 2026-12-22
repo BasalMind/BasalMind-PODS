@@ -1,11 +1,11 @@
 // Own-AI chat: the prompt keeps its start unchanged from turn to turn, and a person's text stays data.
 import { describe, it, expect } from "vitest";
-import { HISTORY_CHARS, HISTORY_MAX, HISTORY_STEP, PASSAGES_MAX, PASSAGE_CHARS, TURN_CHARS, buildMessages, historyWindow, newSessionId, readAnswer, runArgs } from "../../src/chat_prompt.js";
+import { CONTEXT_CHARS, HISTORY_CHARS, HISTORY_MAX, HISTORY_STEP, PASSAGES_MAX, PASSAGE_CHARS, TURN_CHARS, buildMessages, historyWindow, newSessionId, readAnswer, runArgs } from "../../src/chat_prompt.js";
 import { CHAT_DATA } from "../../src/chat_rules_data.js";
 
 const bundle = { system: "You are Basal.", capabilities: "Meal ideas", name: "Sam", memory: null, leaveOut: ["Shellfish"], model: "@cf/x/y", maxTokens: 1024, thinkingOff: false, reasoningEffort: null };
 const turns = (n) => Array.from({ length: n }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `turn ${i}` }));
-const build = (over = {}) => buildMessages({ bundle, turns: turns(4), passages: [{ kind: "journal", day: "2026-12-18", text: "Walked by the lake" }, { kind: "plan", text: "Sleep earlier" }], message: "How was my week?", ...over });
+const build = (over = {}) => buildMessages({ context: null, bundle, turns: turns(4), passages: [{ kind: "journal", day: "2026-12-18", text: "Walked by the lake" }, { kind: "plan", text: "Sleep earlier" }], message: "How was my week?", ...over });
 const common = (a, b) => { let i = 0; while (i < a.length && i < b.length && JSON.stringify(a[i]) === JSON.stringify(b[i])) i++; return i; };
 
 describe("prompt order", () => {
@@ -45,7 +45,8 @@ describe("prompt order", () => {
   });
   it("the heaviest turn leaves about 40 in a day (4 characters a token)", () => {
     const heavy = build({ bundle: { ...bundle, system: "s".repeat(4800) }, message: "m".repeat(500), turns: Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: "x".repeat(i % 2 ? TURN_CHARS : 500) })),
-      passages: Array.from({ length: PASSAGES_MAX }, () => ({ kind: "journal", day: "2026-12-18", text: "p".repeat(PASSAGE_CHARS) })) });
+      passages: Array.from({ length: PASSAGES_MAX }, () => ({ kind: "journal", day: "2026-12-18", text: "p".repeat(PASSAGE_CHARS) })), context: "c".repeat(CONTEXT_CHARS) });
+    expect(heavy.at(-1).content).toContain("c".repeat(CONTEXT_CHARS));      // the state block at its cap is in the count (L-d)
     const tokens = heavy.reduce((n, m) => n + m.content.length, 0) / 4;
     expect(8000 / ((tokens * 31876 + 1024 * 50488) / 1e6)).toBeGreaterThan(40);
   });
