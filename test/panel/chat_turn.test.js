@@ -290,6 +290,12 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     expect(rows.filter((t) => t.text === "I saved that you are vegetarian.").map((t) => t.role)).toEqual(["basalmind"]);
     expect(rows.filter((t) => t.role === "user").map((t) => t.text)).toEqual(["what did I just save?", "and now?"]);
   });
+  it("a BasalMind row carries BasalMind's own id (the frame drops its live bubble of that id); no other row has one", async () => {
+    await turn("hi", { extra: { between: [said("core-turn-0009-a1", "Saved.")] } });
+    const rows = await log();
+    expect(rows.find((t) => t.role === "basalmind")).toMatchObject({ role: "basalmind", text: "Saved.", id: "core-turn-0009-a1" });
+    expect(rows.filter((t) => t.role !== "basalmind").every((t) => !("id" in t))).toBe(true);
+  });
   it("there is no way for BasalMind to send words as the person's or as this AI's", async () => {
     for (const extra of [{ between: [{ ...said("core-turn-0002", "hi"), role: "user" }] }, { between: [{ ...said("core-turn-0003", "hi"), role: "assistant" }] }]) {
       expect(await turn("hello", { extra })).toEqual({ status: "refused" });

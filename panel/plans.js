@@ -7,7 +7,7 @@ import { SAFETY_DATA } from "./journal_rules.js";
 export const PROMPT = "Your plan, in your own words.";
 export const PLAN_MAX = 1000;
 export const PLAN_MARK_LABEL = MARK_LABEL.replace("this entry", "this plan");
-export const PLAN_OFF_LIMITS_LABEL = "Keep this plan off-limits to Your Cloudflare AI";      // name: Jonah 2026-12-22 ("Your Cloudflare AI"); rest DRAFT
+export const PLAN_OFF_LIMITS_LABEL = "Keep this plan off-limits to your Cloudflare AI";      // name: Jonah 2026-12-22 ("Your Cloudflare AI"); rest DRAFT
 export const NOT_SAVED = "Couldn't save. Try again.";
 export const NOT_ANSWERING = "Your private space isn't answering right now.";
 // Shown with the alcohol plan, read before typing. The sentence is MedlinePlus's own, quoted.
