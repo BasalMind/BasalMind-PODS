@@ -3,7 +3,9 @@
 import { base64UrlToBytes, sha256Hex, verifyEd25519 } from "./encoding.js";
 
 export const TYPE = "basalmind-chat-handoff-v1";
-export const MAX_PAYLOAD_BYTES = 32 * 1024;
+// Core signs at most this many bytes (pod_chat_handoff.MAX_PAYLOAD_BYTES, the same number). Cloud KMS signs up to 65,536 (proved live 2026-12-22). Core's
+// largest turn is about 53 KB, signed as UTF-8 (test/vectors handoff_worst_case). Orchestrator 2026-12-22.
+export const MAX_PAYLOAD_BYTES = 64_000;
 export const MAX_TTL_SECONDS = 60;
 export const CLOCK_SLACK_SECONDS = 15;
 export const MAX_TOKENS = 1024;

@@ -16,14 +16,14 @@ const inRoot = (fn) => runInDurableObject(root(), (inst) => fn((q, ...b) => inst
 let token, sent, reply, hook;
 
 const bundle = { system: "You are Basal.", capabilities: "", name: "Sam", leave_out: ["Shellfish"], adult: true, model: "@cf/mistralai/mistral-small-3.1-24b-instruct", max_tokens: 1024, memory: null, neurons_per_m: { input: 31876, output: 50488 } };
-async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = true, ai = false, turn_id = uuid(), extra = {}, register = true } = {}) {
+async function handoff(message, { seed = SEEDS.registryAuthority, withBundle = true, ai = false, turn_id = uuid(), extra = {}, register = true, b = bundle } = {}) {
   if (register && extra.intent === undefined) {      // as the pod frame does: the typed words' hash is registered first (FRAME-CONTRACT v2)
     const nonce = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
     const r = await call("/panel/api/chat/intent", { token, body: { nonce, text: message } });
     if (r.status === 200) extra = { ...extra, intent: nonce };
     else if (r.status !== 401) throw new Error(`intent registration failed: ${r.status}`);      // fail loudly (R1); 401 = a test of the locked pod
   }
-  const text = JSON.stringify(bundle), now = Math.floor(Date.now() / 1000);
+  const text = JSON.stringify(b), now = Math.floor(Date.now() / 1000);
   const bytes = new TextEncoder().encode(JSON.stringify({ typ: TYPE, aud: O, turn_id, iat: now, exp: now + 60, message, ai_statement_due: ai, bundle_sha256: await sha256Hex(text), ...(withBundle ? { bundle: text } : {}), ...extra }));
   return { payload: bytesToBase64Url(bytes), signature: bytesToBase64Url(new Uint8Array(await crypto.subtle.sign("Ed25519", await importSeed(seed), bytes))) };
 }
@@ -386,27 +386,27 @@ describe("seamless own-AI: BasalMind's own replies and the state facts (L-d, R1/
     expect((await intent({ nonce: n, text: "caf\u00e9" })).status).toBe(200);
     expect(await send("cafe\u0301", n)).toEqual({ status: "refused" });      // same look, other bytes: no normalisation on either side
   });
-  it("a turn signed at the pod's largest size (32 KiB, multibyte words) passes the route and is answered; one byte more is refused", async () => {
+  it("a turn signed at the pod's largest size (64,000 bytes, multibyte words) passes the route and is answered; one byte more is refused", async () => {
     const between = Array.from({ length: 8 }, (_, i) => said("core-turn-004" + i, "\u65e5".repeat(500)));      // 3 bytes each: 12000 bytes
     const context = { connected: Array.from({ length: 12 }, () => "google_calendar"), local_date: "2026-12-22", local_hour: 9 };
-    const sized = async (message) => {
-      const body = await handoff(message, { register: false, extra: { between, context, intent: "A".repeat(22) } });
+    const message = "\u65e5".repeat(4000);      // the most the box takes in CJK; the bundle's memory carries the rest
+    const sized = async (b) => {
+      const body = await handoff(message, { register: false, b, extra: { between, context, intent: "A".repeat(22) } });
       return Uint8Array.from(atob(body.payload.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).length;
     };
-    let k = 4000, pad = 0;
-    k += Math.floor((MAX_PAYLOAD_BYTES - (await sized("\u65e5".repeat(k)))) / 3);
-    pad = MAX_PAYLOAD_BYTES - (await sized("\u65e5".repeat(k)));
-    const message = "\u65e5".repeat(k) + "a".repeat(pad);
-    expect(await sized(message)).toBe(MAX_PAYLOAD_BYTES);
-    expect(message.length).toBeLessThanOrEqual(8000);
-    const n = nonceOf();
-    expect((await intent({ nonce: n, text: message })).status).toBe(200);
-    const r = await call("/panel/api/chat/turn", { token, body: await handoff(message, { register: false, extra: { between, context, intent: n } }) });
+    const big = (n) => ({ ...bundle, memory: "m".repeat(n) });
+    let n = 1000;
+    n += MAX_PAYLOAD_BYTES - (await sized(big(n)));
+    expect(await sized(big(n))).toBe(MAX_PAYLOAD_BYTES);
+    const go = async (b) => {
+      const k = nonceOf();
+      expect((await intent({ nonce: k, text: message })).status).toBe(200);
+      return call("/panel/api/chat/turn", { token, body: await handoff(message, { register: false, b, extra: { between, context, intent: k } }) });
+    };
+    const r = await go(big(n));
     expect(r.status).toBe(200);
     expect(r.json.status).toBe("reply");
-    const m2 = nonceOf();
-    expect((await intent({ nonce: m2, text: message + "a" })).status).toBe(200);
-    expect((await call("/panel/api/chat/turn", { token, body: await handoff(message + "a", { register: false, extra: { between, context, intent: m2 } }) })).json).toEqual({ status: "refused" });
+    expect((await go(big(n + 1))).json).toEqual({ status: "refused" });
   }, 40000);
 });
 
