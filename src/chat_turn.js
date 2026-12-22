@@ -25,29 +25,52 @@ export const LOG_MAX = 400;                               // messages and replie
 
 const rows = (sql, q, ...b) => [...sql(q, ...b)];
 
-// BasalMind's own turns in the same thread go into the history once each (by id + role), oldest first, so a reply knows what BasalMind just said or saved.
-// Only BasalMind's words and the person's own messages: nothing here comes from this pod, and nothing goes back.
-export function takeBetween(ctx, sql, between, at) {
+// BasalMind's own replies in the same thread (between, chat_handoff.js) go into the history once each, as role "basalmind": never as the person's
+// words and never as this AI's. Only ones dated after the last Clear chat, only ones this pod has not seen (by id), and only ones the floor passes.
+// The person's own messages are never taken from BasalMind: this pod logged them itself when they pressed Send (logUser).
+export function takeBetween(ctx, sql, between, floor) {
   if (!between || !between.length) return;
+  const cleared = state(sql).cleared_at ?? 0;
   ctx.storage.transactionSync(() => {
     for (const t of between) {
-      const fresh = rows(sql, `INSERT INTO chat_between_seen (id, role) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id;`, t.id, t.role).length;
-      if (fresh) sql(`INSERT INTO chat_log (role, text, at) VALUES (?, ?, ?);`, t.role === "user" ? "user" : "assistant", t.text, at);
+      const at = t.at;
+      if (at <= cleared || floor.check(t.text)) continue;
+      if (!rows(sql, `INSERT INTO chat_between_seen (id) VALUES (?) ON CONFLICT DO NOTHING RETURNING id;`, t.id).length) continue;
+      sql(`INSERT INTO chat_log (role, text, at) VALUES ('basalmind', ?, ?);`, t.text, at);
     }
-    sql(`DELETE FROM chat_between_seen WHERE rowid <= (SELECT max(rowid) FROM chat_between_seen) - ?;`, LOG_MAX);
+    sql(`DELETE FROM chat_between_seen WHERE rowid <= (SELECT max(rowid) FROM chat_between_seen) - ?;`, LOG_MAX * 4);
     sql(`DELETE FROM chat_log WHERE seq <= (SELECT max(seq) FROM chat_log) - ?;`, LOG_MAX);
   });
 }
 
+// The person's own message, at Send, in their own pod (FRAME-CONTRACT v2). -> its seq.
+export function logUser(sql, text, at) {
+  ensureChat(sql);
+  const seq = rows(sql, `INSERT INTO chat_log (role, text, at) VALUES ('user', ?, ?) RETURNING seq;`, text, at)[0].seq;
+  sql(`DELETE FROM chat_log WHERE seq <= (SELECT max(seq) FROM chat_log) - ?;`, LOG_MAX);
+  return seq;
+}
+
+const LOG_SQL = `CREATE TABLE IF NOT EXISTS chat_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'basalmind')), text TEXT NOT NULL, at INTEGER NOT NULL) STRICT;`;
+
 export function ensureChat(sql) {
   ensureTurns(sql);
   ensureRules(sql);
-  sql(`CREATE TABLE IF NOT EXISTS chat_between_seen (id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (id, role));`);
-  sql(`CREATE TABLE IF NOT EXISTS chat_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL CHECK (role IN ('user', 'assistant')), text TEXT NOT NULL, at INTEGER NOT NULL) STRICT;`);
+  sql(`CREATE TABLE IF NOT EXISTS chat_between_seen (id TEXT PRIMARY KEY) STRICT;`);
+  // A pod from before role "basalmind" has the older CHECK: rebuilt once, every row and seq kept.
+  const had = rows(sql, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'chat_log';`)[0];
+  if (had && !had.sql.includes("'basalmind'")) {
+    sql(`ALTER TABLE chat_log RENAME TO chat_log_old;`);
+    sql(LOG_SQL);
+    sql(`INSERT INTO chat_log (seq, role, text, at) SELECT seq, role, text, at FROM chat_log_old;`);
+    sql(`DROP TABLE chat_log_old;`);
+  }
+  sql(LOG_SQL);
   sql(`CREATE TABLE IF NOT EXISTS chat_log_sources (seq INTEGER NOT NULL, facet TEXT NOT NULL, entry_id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (seq, facet, entry_id)) STRICT;`);
   sql(`CREATE TRIGGER IF NOT EXISTS chat_log_deleted AFTER DELETE ON chat_log BEGIN DELETE FROM chat_log_sources WHERE seq = OLD.seq; END;`);
   sql(`CREATE TABLE IF NOT EXISTS chat_turn_stats (seq INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL, outcome TEXT NOT NULL, why TEXT, ms INTEGER NOT NULL, input INTEGER, cached INTEGER, output INTEGER) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS chat_state (id INTEGER PRIMARY KEY CHECK (id = 1), session_id TEXT NOT NULL, ai_line_at INTEGER, day TEXT, turns INTEGER NOT NULL DEFAULT 0, neurons INTEGER NOT NULL DEFAULT 0) STRICT;`);
+  if (!rows(sql, `SELECT 1 FROM pragma_table_info('chat_state') WHERE name = 'cleared_at';`).length) sql(`ALTER TABLE chat_state ADD COLUMN cleared_at INTEGER;`);
 }
 
 function state(sql) {
@@ -75,13 +98,16 @@ export async function reconcile(sql, facet) {
 
 export async function readLog(sql, facet) {
   await reconcile(sql, facet);
-  return { turns: rows(sql, `SELECT seq, role, text, at FROM chat_log ORDER BY seq;`), held: heldBundle(sql)?.sha256 ?? null };
+  return { turns: rows(sql, `SELECT seq, role, text, at FROM chat_log ORDER BY at, seq;`), held: heldBundle(sql)?.sha256 ?? null };
 }
 
-export function clearLog(ctx, sql) {
+export function clearLog(ctx, sql, now = Date.now()) {
   ensureChat(sql);
+  state(sql);
   ctx.storage.transactionSync(() => {
     sql(`DELETE FROM chat_log;`);
+    sql(`DELETE FROM chat_intents;`);      // nothing typed before Clear is answered after it
+    sql(`UPDATE chat_state SET cleared_at = ? WHERE id = 1;`, now);      // and no BasalMind reply dated before it comes back
     sql(`UPDATE chat_state SET session_id = ? WHERE id = 1;`, newSessionId());      // a new conversation, also for Cloudflare
   });
   return { ok: true };
@@ -142,7 +168,8 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   if (!turn) return { status: "refused" };
   if (turn.needBundle) return { status: "need_bundle" };
   if (!takeTurn(sql, turn, seconds)) return { status: "refused" };
-  if (!takeIntent(sql, turn, started)) return { status: "refused" };      // not typed in this pod's own box, or already answered
+  const typed = takeIntent(sql, turn, started);
+  if (typed === null) return { status: "refused" };      // not typed in this pod's own box, or already answered
   keepBundle(sql, turn);
 
   const end = (answer, usage = {}, why = null) => {
@@ -163,9 +190,10 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   } catch (e) {
     return end({ status: "unavailable" }, {}, "marks");
   }
-  takeBetween(ctx, sql, turn.between, started);      // kept on clear (chat_between_seen survives), so a cleared chat never gets old turns back
+  takeBetween(ctx, sql, turn.between, floor);
   const passages = await passagesFor(facet, turn.message);
-  const earlier = historyWindow(rows(sql, `SELECT seq, role, text FROM chat_log ORDER BY seq;`));
+  // The message itself was logged at Send (logUser): it goes in once, as this turn's message, not again as history.
+  const earlier = historyWindow(rows(sql, `SELECT seq, role, text FROM chat_log WHERE seq IS NOT ? ORDER BY at, seq;`, typed.seq));
   // Everything this reply could have drawn on: what it is shown now, and what the earlier replies it is shown were shown.
   const sources = new Map();
   const add = (s) => sources.set(key(s), s);
@@ -199,7 +227,6 @@ export async function chatTurn({ ctx, env, sql, facet, publicKeys, origin, clock
   const said = state(sql).ai_line_at;
   const aiLine = turn.aiStatementDue || said === null || now - said >= AI_LINE_EVERY_MS;
   ctx.storage.transactionSync(() => {
-    sql(`INSERT INTO chat_log (role, text, at) VALUES ('user', ?, ?);`, turn.message, started);
     const seq = rows(sql, `INSERT INTO chat_log (role, text, at) VALUES ('assistant', ?, ?) RETURNING seq;`, answer.text, now)[0].seq;
     for (const s of sources.values()) sql(`INSERT INTO chat_log_sources (seq, facet, entry_id, hash) VALUES (?, ?, ?, ?);`, seq, s.facet, s.entry_id, s.hash);
     sql(`DELETE FROM chat_log WHERE seq <= (SELECT max(seq) FROM chat_log) - ?;`, LOG_MAX);

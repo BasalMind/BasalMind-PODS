@@ -22,7 +22,7 @@ import { sha256Hex } from "./encoding.js";
 
 export const EXPORT_FORMAT = "basalmind-pod-export-v1";
 // Never exported: replay caches, panel sessions, single-use challenges and grants, and own-AI chat bookkeeping (the chat itself is exported).
-const EXCLUDED_TABLES = new Set(["request_nonces", "panel_sessions", "used_challenges", "consumed_grants", "grant_failures", "chat_turns_used", "chat_bundle", "chat_state", "chat_turn_stats"]);
+const EXCLUDED_TABLES = new Set(["request_nonces", "panel_sessions", "used_challenges", "consumed_grants", "grant_failures", "chat_turns_used", "chat_bundle", "chat_state", "chat_turn_stats", "chat_intents", "chat_between_seen"]);
 // The PANEL export (pod-export-1) has its OWN list; the signed GET /export above keeps EXCLUDED_TABLES exactly as it was.
 // For the person's own download: chat_bundle (what BasalMind sent about them) and chat_turn_stats (their own use) ARE included; device credentials (passkeys), the panel meta row (it carries the setup grant id),
 // failed-unlock counts, the log-acknowledged marker and the own-AI chat bookkeeping (intents, between-sessions seen) are not.

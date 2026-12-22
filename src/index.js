@@ -20,8 +20,10 @@ import { FacetStore, FacetError, isPanelFacet, ERASABLE_FACETS, UNDO_WINDOW_MS, 
 import { MODES as READ_MODES } from "./ai_read_mode.js";
 import { createPanelAuth, setupPanelTables, PanelError, appOrigin, podOriginOf } from "./panel_auth.js";
 import { ASSETS } from "./panel_assets.generated.js";
-import { chatTurn, clearLog, readLog, reconcile, takeRules } from "./chat_turn.js";
-import { ensureTurns, registerIntent } from "./chat_handoff.js";
+import { chatTurn, clearLog, ensureChat, logUser, readLog, reconcile, takeRules } from "./chat_turn.js";
+import { dropIntents, registerIntent } from "./chat_handoff.js";
+import { makeChatFloor } from "./chat_floor.js";
+import { loadRules } from "./chat_rules.js";
 import { SPEC_CID, PANEL_FACETS } from "../schema/dist/bundle.js";
 
 // InventoryFacet is retired (pod-kernel-2: the generic FacetStore replaces it).
@@ -77,7 +79,7 @@ const ROUTES = [
   { method: "POST", re: /^\/panel\/api\/ai-read-mode(\/begin)?$/, auth: "session", mode: "panel" },
   { method: "GET", re: /^\/panel\/api\/chat\/log$/, auth: "session", mode: "panel" },
   { method: "POST", re: /^\/panel\/api\/chat\/(turn|clear)$/, auth: "session", mode: "panel", readMax: 48 * 1024 },
-  { method: "POST", re: /^\/panel\/api\/chat\/intent$/, auth: "session", mode: "panel", readMax: 1024 },
+  { method: "POST", re: /^\/panel\/api\/chat\/intent$/, auth: "session", mode: "panel", readMax: 26 * 1024 },      // 8000 typed characters, any script
   { method: "POST", re: /^\/panel\/api\/chat\/rules$/, auth: "session", mode: "panel", readMax: 320 * 1024, maxBody: 320 * 1024 },
 ];
 
@@ -738,7 +740,7 @@ export class PodRoot extends DurableObject {
       const fragment = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ nonce: doc.nonce, signature: bytesToBase64Url(signature) })));
       return { return_url: `${appOrigin(this.env)}/account?space=holder#holder=${fragment}` };
     }));
-    app.post("/panel/api/lock", sess((c, b, s) => P.lock(s)));
+    app.post("/panel/api/lock", sess((c, b, s) => { dropIntents(sql); return P.lock(s); }));
     app.post("/panel/api/summary/ack", sess(() => P.ackSummary()));
     app.get("/panel/api/passkeys", sess((c, b, s) => P.listPasskeys(s)));
     app.post("/panel/api/passkeys/remove/begin", sess((c, b, s) => P.begin("remove_passkey", s.credentialId)));
@@ -757,10 +759,14 @@ export class PodRoot extends DurableObject {
     app.post("/panel/api/chat/turn", sess((c, b) => chatTurn({ ctx: this.ctx, env: this.env, sql, facet: reach, publicKeys: this.registryAuthorityKeys(), origin: podOriginOf(this.env)?.origin }, b)));
     app.post("/panel/api/chat/rules", sess((c, b) => takeRules(sql, b.file, Date.now())));
     app.post("/panel/api/chat/clear", sess(() => clearLog(this.ctx, sql)));
-    // The person pressed Send in the pod's own box (FRAME-CONTRACT v2): only the hash of their words is kept, for 10 minutes, at most 8 open.
-    app.post("/panel/api/chat/intent", sess((c, b) => {
-      ensureTurns(sql);
-      const r = registerIntent(sql, b, Date.now());
+    // The person pressed Send in the pod's own box (FRAME-CONTRACT v2): their words go into their own chat log here, and the intent keeps only
+    // their hash, for 10 minutes, at most 8 open (the oldest goes).
+    app.post("/panel/api/chat/intent", sess(async (c, b) => {
+      ensureChat(sql);
+      const now = Date.now();
+      // A message the floor stops is never kept (as before); the intent still goes, so the turn is answered with the floor's lines.
+      const floor = makeChatFloor(loadRules(sql, Math.floor(now / 1000)));
+      const r = await registerIntent(sql, b, now, (text) => (floor.check(text) ? null : logUser(sql, text, now)));
       if (r.error) throw new PanelError(r.status, r.error);
       return r;
     }));

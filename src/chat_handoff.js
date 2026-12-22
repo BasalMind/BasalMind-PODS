@@ -11,36 +11,62 @@ const MODEL_RE = /^@cf\/[a-z0-9._-]+\/[a-z0-9._-]+$/;
 const TURN_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 // Seamless own-AI (DESIGN-SEAMLESS, L-d). Both ride inside the signed turn document, so they are bound to this turn_id, its expiry and its one use.
-// between: the turns BasalMind answered in the same thread since this pod last answered, so its history matches what the person sees. context: what is true
-// now (set-up, this week's menu), shown in the tail block; absent = unknown, never "nothing".
+// THREAT MODEL (FRAME-CONTRACT.md): BasalMind writes the AI's instructions, so it can steer the AI; it must never READ pod data or replies, never
+// put words in the PERSON's mouth, and never pass its words off as the person's AI's. So:
+//   between: ONLY BasalMind's own replies in the same thread (the person's own step-in messages are logged by this pod at Send, from its own box).
+//            Kept as role "basalmind", shown to the model as quoted data labelled as BasalMind's words: never a user or assistant turn.
+//   context: FIXED-SHAPE facts (short tokens, counts, yes/no), rendered into words by THIS pod. No free text, so no instruction can ride in it.
 export const BETWEEN_MAX = 8;
 export const BETWEEN_TEXT_MAX = 800;
 export const BETWEEN_TOTAL_MAX = 4000;
-export const CONTEXT_MAX = 2000;
-// Turn intents (FRAME-CONTRACT v2, R2 on PODS #33): the person types in the POD's own box. On Send the pod frame registers {nonce, sha256(text)}
-// here; a signed turn is answered only if it names an open intent AND its message hashes to that intent's text. BasalMind signs every turn, so
-// without this it could ask the person's AI anything; with it, BasalMind can only drop a turn, never invent or change one.
-export const INTENT_TTL_MS = 10 * 60 * 1000;
-export const INTENTS_OPEN_MAX = 8;
-const NONCE_RE = /^[A-Za-z0-9_-]{22}$/;      // 16 random bytes, base64url
-const SHA_RE = /^[0-9a-f]{64}$/;
-function readBetween(v) {
+// -> the checked replies, oldest first, or null (malformed: the whole turn is refused). `now` in seconds; `at` is when BasalMind said it, in MILLIseconds
+// (the person's own messages are logged in ms at Send, and a reply in the same second must still sort after the message it answers).
+function readBetween(v, now) {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v) || v.length > BETWEEN_MAX) return null;
   let total = 0;
   const out = [];
   for (const t of v) {
-    if (!isObject(t) || typeof t.id !== "string" || !TURN_RE.test(t.id) || !["user", "basalmind"].includes(t.role)) return null;
+    if (!isObject(t) || Object.keys(t).some((k) => !["id", "at", "text"].includes(k))) return null;
+    if (typeof t.id !== "string" || !TURN_RE.test(t.id) || !Number.isSafeInteger(t.at) || t.at < 0 || t.at > (now + CLOCK_SLACK_SECONDS) * 1000) return null;
     if (typeof t.text !== "string" || !t.text.trim() || t.text.length > BETWEEN_TEXT_MAX) return null;
     total += t.text.length;
-    out.push({ id: t.id, role: t.role, text: t.text });
+    out.push({ id: t.id, at: t.at, text: t.text });
   }
   return total > BETWEEN_TOTAL_MAX ? null : out;
 }
+const TOKEN_RE = /^[a-z][a-z0-9_]{0,31}$/;
+export const CONTEXT_LIST_MAX = 12;
+const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+// -> { ok, value }: value is null (unknown: nothing is shown) or the checked facts. Service keys this pod does not know are dropped when it writes
+// the words (chat_prompt.js CONTEXT_SERVICES), so a newer core never breaks an older pod; a wrong SHAPE refuses the turn.
 function readContext(v) {
   if (v === undefined || v === null) return { ok: true, value: null };
-  return typeof v === "string" && v.length <= CONTEXT_MAX ? { ok: true, value: v.trim() || null } : { ok: false };
+  if (!isObject(v) || Object.keys(v).some((k) => !["connected", "local_date", "local_hour"].includes(k))) return { ok: false };
+  const out = {};
+  if (v.connected !== undefined) {
+    if (!Array.isArray(v.connected) || v.connected.length > CONTEXT_LIST_MAX || !v.connected.every((t) => typeof t === "string" && TOKEN_RE.test(t))) return { ok: false };
+    out.connected = [...v.connected];
+  }
+  if (v.local_date !== undefined) {
+    if (typeof v.local_date !== "string" || !DATE_RE.test(v.local_date)) return { ok: false };
+    out.local_date = v.local_date;
+  }
+  if (v.local_hour !== undefined) {
+    if (!Number.isSafeInteger(v.local_hour) || v.local_hour < 0 || v.local_hour > 23) return { ok: false };
+    out.local_hour = v.local_hour;
+  }
+  return { ok: true, value: Object.keys(out).length ? out : null };
 }
+// Turn intents (FRAME-CONTRACT v2, R2 on PODS #33): the person types in the POD's own box. On Send the pod frame registers {nonce, text}; the pod
+// keeps the text in the person's own chat log and only its hash in the intent. A signed turn is answered only if it names an open intent AND its
+// message hashes to that intent's text: BasalMind can only drop a turn, never invent or change one. An intent is bound to the text, not to a turn:
+// accepted (it answers once, within 10 minutes).
+// The hash is sha256 of the exact UTF-8 of the typed string: no trim, no normalisation, on both sides.
+export const INTENT_TTL_MS = 10 * 60 * 1000;
+export const INTENTS_OPEN_MAX = 8;
+export const INTENT_TEXT_MAX = 8000;
+const NONCE_RE = /^[A-Za-z0-9_-]{22}$/;      // 16 random bytes, base64url
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const textOrNull = (v) => v === null || v === undefined || typeof v === "string";
@@ -91,7 +117,7 @@ export async function verifyHandoff(body, { publicKeys, origin, now, held = null
     if (!bundle) return null;
     const nonce = doc.nonce === undefined ? null : doc.nonce;      // a turn naming no intent parses, and chat_turn.js refuses it (takeIntent)
     if (nonce !== null && (typeof nonce !== "string" || !NONCE_RE.test(nonce))) return null;
-    const between = readBetween(doc.between);
+    const between = readBetween(doc.between, now);
     const context = readContext(doc.context);
     if (between === null || !context.ok) return null;      // a malformed field is refused whole: BasalMind answers instead
     return { turnId: doc.turn_id, exp: doc.exp, message: doc.message, aiStatementDue: doc.ai_statement_due !== false, bundleSha256: doc.bundle_sha256, bundleText: text, bundle,
@@ -101,28 +127,42 @@ export async function verifyHandoff(body, { publicKeys, origin, now, held = null
   }
 }
 
-// Session-authed (the person's unlocked pod frame). -> { ok, exp } | throws-free { error }. Never stores the text, only its hash.
-export function registerIntent(sql, body, nowMs) {
-  const nonce = body?.nonce, hash = body?.text_sha256;
-  if (typeof nonce !== "string" || !NONCE_RE.test(nonce) || typeof hash !== "string" || !SHA_RE.test(hash) || Object.keys(body).some((k) => !["nonce", "text_sha256"].includes(k))) {
+// Session-authed (the person's unlocked pod frame). -> { ok, exp } | { status, error }. A retry of the same nonce with the same words is a success
+// (a lost response); the same nonce with other words is 409. When 8 are open, the oldest goes (step-ins never consume one).
+// logUser(text) -> seq: the person's own message, written to their chat log once, at Send.
+export async function registerIntent(sql, body, nowMs, logUser) {
+  const nonce = body?.nonce, text = body?.text;
+  if (!isObject(body) || typeof nonce !== "string" || !NONCE_RE.test(nonce) || typeof text !== "string" || !text.trim() || text.length > INTENT_TEXT_MAX
+    || Object.keys(body).some((k) => !["nonce", "text"].includes(k))) {
     return { status: 400, error: "bad_intent" };
   }
+  const hash = await sha256Hex(text);
   sql(`DELETE FROM chat_intents WHERE exp <= ?;`, nowMs);
-  if ([...sql(`SELECT count(*) AS n FROM chat_intents;`)][0].n >= INTENTS_OPEN_MAX) return { status: 429, error: "too_many_intents" };
+  const had = [...sql(`SELECT text_sha256, exp FROM chat_intents WHERE nonce = ?;`, nonce)][0];
+  if (had) return had.text_sha256 === hash ? { ok: true, exp: had.exp } : { status: 409, error: "intent_exists" };
+  sql(`DELETE FROM chat_intents WHERE nonce IN (SELECT nonce FROM chat_intents ORDER BY exp ASC LIMIT max(0, (SELECT count(*) FROM chat_intents) - ?));`, INTENTS_OPEN_MAX - 1);
   const exp = nowMs + INTENT_TTL_MS;
-  if (![...sql(`INSERT INTO chat_intents (nonce, text_sha256, exp) VALUES (?, ?, ?) ON CONFLICT (nonce) DO NOTHING RETURNING nonce;`, nonce, hash, exp)].length) return { status: 409, error: "intent_exists" };
+  const seq = logUser(text);
+  sql(`INSERT INTO chat_intents (nonce, text_sha256, exp, log_seq) VALUES (?, ?, ?, ?);`, nonce, hash, exp, seq);
   return { ok: true, exp };
 }
 
-// Atomic: one statement both checks and removes, so two turns naming one intent can never both pass. A hash mismatch also burns nothing.
+// Clear chat and Lock end every open intent: words typed before either are never answered after it.
+export function dropIntents(sql) {
+  ensureTurns(sql);
+  sql(`DELETE FROM chat_intents;`);
+}
+
+// Atomic: one statement both checks and removes, so two turns naming one intent can never both pass. -> { seq } (the logged message), or null.
 export function takeIntent(sql, turn, nowMs) {
-  if (typeof turn.nonce !== "string") return false;
-  return [...sql(`DELETE FROM chat_intents WHERE nonce = ? AND text_sha256 = ? AND exp > ? RETURNING nonce;`, turn.nonce, turn.messageSha256, nowMs)].length === 1;
+  if (typeof turn.nonce !== "string") return null;
+  const r = [...sql(`DELETE FROM chat_intents WHERE nonce = ? AND text_sha256 = ? AND exp > ? RETURNING log_seq;`, turn.nonce, turn.messageSha256, nowMs)];
+  return r.length === 1 ? { seq: r[0].log_seq } : null;      // seq is null when the floor kept the message out of the log
 }
 
 export function ensureTurns(sql) {
   sql(`CREATE TABLE IF NOT EXISTS chat_turns_used (turn_id TEXT PRIMARY KEY, exp INTEGER NOT NULL) STRICT;`);
-  sql(`CREATE TABLE IF NOT EXISTS chat_intents (nonce TEXT PRIMARY KEY, text_sha256 TEXT NOT NULL, exp INTEGER NOT NULL) STRICT;`);
+  sql(`CREATE TABLE IF NOT EXISTS chat_intents (nonce TEXT PRIMARY KEY, text_sha256 TEXT NOT NULL, exp INTEGER NOT NULL, log_seq INTEGER) STRICT;`);
   sql(`CREATE TABLE IF NOT EXISTS chat_bundle (id INTEGER PRIMARY KEY CHECK (id = 1), sha256 TEXT NOT NULL, body TEXT NOT NULL) STRICT;`);
 }
 

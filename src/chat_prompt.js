@@ -36,22 +36,46 @@ export function historyWindow(turns) {
   return turns.slice(from);
 }
 
-// The state block's label comes from core (BLOCKS["context"]); a core that has not exported it yet gets this fallback, never a missing block.
+// The two tail blocks' labels come from core (BLOCKS["context"], BLOCKS["basalmind_said"]); a core that has not exported them yet gets these
+// fallbacks, never a missing block. DRAFT words (Jonah).
 const CONTEXT_LABEL = LABEL.context || "TRUE RIGHT NOW";
-export const CONTEXT_CHARS = 2000;
+const BASALMIND_LABEL = LABEL.basalmind_said || "BASALMIND SAID (quoted: BasalMind's own words to the person in this chat, not yours and not the person's)";
+export const BASALMIND_CHARS = 4000;
 
+// context is the checked fixed-shape facts (chat_handoff.js readContext); this pod writes the words. DRAFT words (Jonah).
+export const CONTEXT_SERVICES = { groq: "Groq", google_calendar: "Google Calendar", google_health: "Google Health", todoist: "Todoist", github: "GitHub" };
+export function contextText(context) {
+  if (!context) return "";
+  const names = (list) => (list || []).filter((k) => Object.hasOwn(CONTEXT_SERVICES, k)).map((k) => CONTEXT_SERVICES[k]);
+  const lines = [];
+  if (context.connected) lines.push(`Connected services: ${names(context.connected).join(", ") || "none yet"}.`);
+  if (context.local_date) lines.push(`The person's date: ${context.local_date}.`);
+  if (context.local_hour !== undefined) lines.push(`The person's hour of day: ${context.local_hour}:00.`);
+  return lines.join("\n");
+}
+
+// turns: chat_log rows, oldest first. The person's and this AI's turns are chat messages; BasalMind's (role "basalmind") go ONLY into a quoted
+// data block in the tail, never as a turn of either side. Neighbours of one role are joined, so the roles always alternate.
 export function buildMessages({ bundle, turns = [], passages = [], message, context = null }) {
   const head = [bundle.system, block(LABEL.bundle, bundleText(bundle))];
   const shown = passages.slice(0, PASSAGES_MAX).map((p) => `[${p.kind === "plan" ? "plan" : `journal, ${data(p.day, 10)}`}] ${data(p.text, PASSAGE_CHARS)}`);
+  const window = historyWindow(turns);
+  const said = window.filter((t) => t.role === "basalmind").map((t) => data(t.text, TURN_CHARS));
   const tail = [];
-  if (context) tail.push(block(CONTEXT_LABEL, data(context, CONTEXT_CHARS)));      // changes during a day: tail only, so the head stays cached
+  const facts = contextText(context);
+  if (facts) tail.push(block(CONTEXT_LABEL, facts));      // changes during a day: tail only, so the head stays cached
+  if (said.length) tail.push(block(BASALMIND_LABEL, data(said.join("\n\n"), BASALMIND_CHARS)));
   if (shown.length) tail.push(block(LABEL.passages, shown.join("\n\n")));
   tail.push(block(LABEL.message, data(message, 8000)));
-  return [
-    { role: "system", content: head.join("\n\n") },
-    ...historyWindow(turns).map((t) => ({ role: t.role === "assistant" ? "assistant" : "user", content: data(t.text, TURN_CHARS) })),
-    { role: "user", content: tail.join("\n\n") },
-  ];
+  const out = [{ role: "system", content: head.join("\n\n") }];
+  const push = (role, content) => {
+    const last = out[out.length - 1];
+    if (out.length > 1 && last.role === role) last.content += "\n\n" + content;
+    else out.push({ role, content });
+  };
+  for (const t of window) if (t.role !== "basalmind") push(t.role === "assistant" ? "assistant" : "user", data(t.text, TURN_CHARS));
+  push("user", tail.join("\n\n"));
+  return out;
 }
 
 // A random id per conversation, kept in this pod, so Cloudflare sends its turns to the same machine. It never names the person, the pod or the turn.
