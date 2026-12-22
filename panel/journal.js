@@ -30,7 +30,7 @@ export const READ_MODE_CHANGE = { marked_only: "Let it read everything except Of
 export const READ_MODE_FAILED = "Couldn't change it. Nothing changed. Try again.";
 export const READ_MODE_LOADING = "Checking what your Cloudflare AI may read...";
 export const READ_MODE_UNKNOWN = "Couldn't check what your Cloudflare AI may read. Try again.";
-export const READ_MODE_CHANGED = "Your Cloudflare AI settings changed on another device. Check the switches and save again."      // DRAFT;
+export const READ_MODE_CHANGED = "Your Cloudflare AI settings changed on another device. Check the switches and save again.";      // DRAFT
 // Letting the AI read MORE is done in the pod's own tab, never in BasalMind's page (it could cover the button). Less is fine anywhere.
 export const READ_MODE_WIDEN_TOP = "To let your Cloudflare AI read more, open your pod in its own tab.";
 export const READ_MODE_OPEN_TAB = "Open my pod";

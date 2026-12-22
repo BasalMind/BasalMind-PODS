@@ -159,13 +159,13 @@ export function makeChat(d) {
     if (g === gen) d.render();
   }
 
-  // The daily caps reset at 00:00 UTC (chat_turn.js reserveTurn keys them by the UTC date). Shown in the person's own clock. DRAFT words, for Jonah at the freeze.
+  // The daily caps reset at 00:00 UTC (chat_turn.js reserveTurn keys them by the UTC date). Shown in the person's own clock. Words approved by Jonah 2026-12-22 ("yes to all").
   function limitLine(now) {
     const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
     let at = "";
     try { at = next.toLocaleTimeString([], { hour: "numeric", minute: next.getMinutes() ? "2-digit" : undefined, timeZoneName: "short" }); } catch { at = ""; }      // the person's own browser clock and zone
-    return at ? `You've used today's free AI replies on your Cloudflare account. They reset at ${at}.`      // DRAFT (Jonah 12-22, approved in intent)
-      : "You've used today's free AI replies on your Cloudflare account. They reset at midnight UTC.";      // DRAFT: no zone known
+    return at ? `You've used today's free AI replies on your Cloudflare account. They reset at ${at}.`      // approved, Jonah 2026-12-22
+      : "You've used today's free AI replies on your Cloudflare account. They reset at midnight UTC.";      // approved, Jonah 2026-12-22 (no zone known)
   }
   // One reply of BasalMind's own. Drawn labelled BASALMIND, kept only on screen.
   function say(m) {
