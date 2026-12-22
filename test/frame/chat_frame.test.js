@@ -807,6 +807,16 @@ describe("the closed shapes", () => {
       { ...TURN(), extra: 1 }, { type: "constructor" }, { type: 5 }]) expect(parseIn(bad), JSON.stringify(bad)?.slice(0, 50)).toBe(null);
     for (const m of [TURN(), { type: "rules", file: "{}" }, { type: "lock" }, { type: "say", text: "hi" }]) expect(ChatIn.safeParse(m).success).toBe(true);
   });
+  it("a turn of the pod's largest size fits the frame's turn shape and the schema; one character more does not", async () => {
+    const { parseIn, TURN_PAYLOAD_MAX } = await import("../../panel/chat_view.js");
+    const { MAX_PAYLOAD_BYTES } = await import("../../src/chat_handoff.js");
+    expect(TURN_PAYLOAD_MAX).toBe(Math.ceil((MAX_PAYLOAD_BYTES * 4) / 3));      // 64,000 bytes as unpadded base64url: 85,334
+    const at = { ...TURN(), payload: "A".repeat(TURN_PAYLOAD_MAX) }, over = { ...at, payload: at.payload + "A" };
+    expect(parseIn(at)).toBe(at);
+    expect(ChatIn.safeParse(at).success).toBe(true);
+    expect(parseIn(over)).toBe(null);
+    expect(ChatIn.safeParse(over).success).toBe(false);
+  });
   it("ignores a message from the wrong origin or window", async () => {
     await unlockIt();
     dom.fromElsewhere({ type: "say", text: "evil" });

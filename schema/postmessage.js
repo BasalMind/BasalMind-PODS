@@ -64,7 +64,7 @@ export const REPORT_ANSWER_MAX = 12000;
 // BasalMind's page -> the chat frame: the signed hand-off, the signed rule file, sign-out, and `say`: one line of BasalMind's own, shown and forgotten; `re` (optional) = the nonce of the message it ANSWERS, and only a matching `re` ends the frame's wait (display-only: never stored, never
 // given to the model, never able to change or delete pod state). There is no "clear", no "show" and no way to draw a line as the person.
 export const ChatIn = z.union([
-  z.strictObject({ type: z.literal("turn"), turn_id: TurnId(), payload: z.string().check(z.minLength(1), z.maxLength(45_000)), signature: z.string().check(z.minLength(1), z.maxLength(400)) }),
+  z.strictObject({ type: z.literal("turn"), turn_id: TurnId(), payload: z.string().check(z.minLength(1), z.maxLength(85_334)), signature: z.string().check(z.minLength(1), z.maxLength(400)) }),
   z.strictObject({ type: z.literal("rules"), file: z.string().check(z.minLength(1), z.maxLength(300_000)) }),
   z.strictObject({ type: z.literal("lock") }),
   z.strictObject({ type: z.literal("say"), text: z.string().check(z.minLength(1), z.maxLength(SAY_MAX)), id: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,64}$/))), re: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_-]{22}$/))) }),

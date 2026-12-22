@@ -4,8 +4,8 @@ import { freshPod, runInDurableObject } from "./helpers.js";
 import { SEEDS } from "./test_keys.js";
 import { importSeed, multikeyOfSeed } from "./log_builder.js";
 import core from "./vectors/pod_chat_rules_vectors.json";
-import { bytesToBase64Url, encodeEd25519Multikey, sha256Hex } from "../src/encoding.js";
-import { MAX_TOKENS, TYPE, ensureTurns, heldBundle, keepBundle, takeTurn, verifyHandoff } from "../src/chat_handoff.js";
+import { base64UrlToBytes, bytesToBase64Url, encodeEd25519Multikey, sha256Hex } from "../src/encoding.js";
+import { MAX_PAYLOAD_BYTES, MAX_TOKENS, TYPE, ensureTurns, heldBundle, keepBundle, takeTurn, verifyHandoff } from "../src/chat_handoff.js";
 
 const NOW = 1_800_000_000;
 const ORIGIN = "https://pod.example";
@@ -37,6 +37,17 @@ describe("chat handoff", () => {
     const key = encodeEd25519Multikey(Uint8Array.from(h.public_key.match(/../g), (x) => parseInt(x, 16)));
     const got = await verifyHandoff({ payload: h.payload, signature: h.signature }, { publicKeys: [key], origin: h.origin, now: h.now });
     expect(got).toMatchObject({ message: h.message, bundleSha256: h.bundle_sha256, bundle: { name: h.name, leaveOut: ["Shellfish"], sampling: { frequency_penalty: 0.3 } } });
+  });
+  it("the largest turn core sends (signed by core's own signer, as UTF-8) is accepted whole: every BasalMind reply and every context field", async () => {
+    const h = core.handoff_worst_case;
+    expect(h.signed_bytes).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES - 8 * 1024);      // at least 8 KB to spare (orchestrator 2026-12-22)
+    expect(base64UrlToBytes(h.payload).length).toBe(h.signed_bytes);
+    const key = encodeEd25519Multikey(Uint8Array.from(h.public_key.match(/../g), (x) => parseInt(x, 16)));
+    const got = await verifyHandoff({ payload: h.payload, signature: h.signature }, { publicKeys: [key], origin: h.origin, now: h.now });
+    expect(got).toMatchObject({ message: "\u4e2d".repeat(4000), bundleSha256: h.bundle_sha256, nonce: "A".repeat(22) });
+    expect(got.between).toHaveLength(8);
+    expect(got.context).toEqual({ connected: ["google_calendar", "google_health", "todoist", "github", "groq"], local_date: "2027-01-15", local_hour: 23 });
+    expect(got.bundle.memory).toBe("\u4e2d".repeat(6000));
   });
   it("without a sensible price the day's cap could not hold: refused", async () => {
     for (const bad of [undefined, null, {}, { input: 0, output: 1 }, { input: 1 }, { input: -5, output: 1 }, { input: 1.5, output: 1 }]) expect(await verify(await signed(doc({ bundle: bundle({ neurons_per_m: bad }) })))).toBeNull();

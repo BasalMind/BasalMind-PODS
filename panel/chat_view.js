@@ -15,8 +15,10 @@ export const REPORT_ANSWER_MAX = 12000;
 export const REPORT_LINE = "Send this answer and your question to BasalMind so we can fix it. We keep it for 30 days and use it only to improve how your Cloudflare AI is set up. We never use it to train AI models.";
 export const SAY_MAX = 4000;
 export const ITEMS_MAX = 200;
+// A signed turn of the pod's largest size (src/chat_handoff.js MAX_PAYLOAD_BYTES, 64,000 bytes) as unpadded base64url: the bound verifyHandoff applies.
+export const TURN_PAYLOAD_MAX = 85_334;
 const SHAPES = {
-  turn: (d) => typeof d.turn_id === "string" && TURN_RE.test(d.turn_id) && isStr(d.payload, 1, 45_000) && isStr(d.signature, 1, 400) && ["type", "turn_id", "payload", "signature"],
+  turn: (d) => typeof d.turn_id === "string" && TURN_RE.test(d.turn_id) && isStr(d.payload, 1, TURN_PAYLOAD_MAX) && isStr(d.signature, 1, 400) && ["type", "turn_id", "payload", "signature"],
   rules: (d) => isStr(d.file, 1, 300_000) && ["type", "file"],
   lock: () => ["type"],
   say: (d) => isStr(d.text, 1, SAY_MAX) && (d.id === undefined || (typeof d.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.id))) && (d.re === undefined || (typeof d.re === "string" && NONCE_RE.test(d.re)))

@@ -78,7 +78,7 @@ const ROUTES = [
   { method: "GET", re: /^\/panel\/api\/ai-read-mode$/, auth: "session", mode: "panel" },
   { method: "POST", re: /^\/panel\/api\/ai-read-mode(\/begin)?$/, auth: "session", mode: "panel" },
   { method: "GET", re: /^\/panel\/api\/chat\/log$/, auth: "session", mode: "panel" },
-  { method: "POST", re: /^\/panel\/api\/chat\/(turn|clear)$/, auth: "session", mode: "panel", readMax: 48 * 1024 },
+  { method: "POST", re: /^\/panel\/api\/chat\/(turn|clear)$/, auth: "session", mode: "panel", readMax: 96 * 1024, maxBody: 96 * 1024 },      // a 64,000-byte turn is 85,334 base64 characters
   { method: "POST", re: /^\/panel\/api\/chat\/intent$/, auth: "session", mode: "panel", readMax: 26 * 1024 },      // 8000 typed characters, any script
   { method: "POST", re: /^\/panel\/api\/chat\/rules$/, auth: "session", mode: "panel", readMax: 320 * 1024, maxBody: 320 * 1024 },
 ];
