@@ -1,0 +1,326 @@
+// panel/chat.js and chat_view.js run FOR REAL (stand-in DOM, scripted fetch): what the frame draws, and above all what it ever says to BasalMind's page. The page may hear only what the
+// person's own tap causes (submit, fallback, open_read_mode); never a reply, a length, a state, a height, an error or a timing.
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { ChatFrameOut, ChatIn } from "../../schema/postmessage.js";
+import { installDom } from "./fake_dom.js";
+
+const APP = "https://app.example";
+const SECRET = "zebra stripes";
+const HELD = "b".repeat(64);
+const TURN = (id = "turn-00000001") => ({ type: "turn", turn_id: id, payload: "cGF5", signature: "c2ln" });
+const tick = (n = 6) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : setTimeout(f, 0)); f(); });
+
+let dom, calls, routes, mod;
+// routes: path -> (call) => body | Promise<body> | { status, body } | Error. Hangs until the test resolves a returned promise.
+function installFetch() {
+  calls = [];
+  routes = {};
+  globalThis.fetch = (path, opts) => new Promise((resolve, reject) => {
+    const call = { path, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null, auth: opts.headers.authorization || null };
+    calls.push(call);
+    opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    const h = routes[path];
+    if (!h) return resolve({ ok: false, status: 404, json: async () => ({}) });
+    Promise.resolve(h(call)).then((v) => {
+      if (v instanceof Error) return reject(v);
+      const http = v && typeof v.status === "number" && "body" in v;
+      const status = http ? v.status : 200;
+      resolve({ ok: status < 300, status, json: async () => (http ? v.body : v) });
+    }, reject);
+  });
+}
+function passkey() {
+  globalThis.navigator.credentials.get = async () => ({ rawId: new Uint8Array([1, 2, 3]), response: { clientDataJSON: new Uint8Array([1]), authenticatorData: new Uint8Array([2]), signature: new Uint8Array([3]) } });
+  routes["/panel/api/unlock/begin"] = () => ({ challenge: "AAAA", rp_id: "pod.example", timeout_ms: 1000 });
+  routes["/panel/api/unlock/finish"] = () => ({ token: "tok", summary: {} });
+  routes["/panel/api/summary/ack"] = () => ({ ok: true });
+  routes["/panel/api/ai-read-mode"] = () => ({ mode: "marked_only" });
+  routes["/panel/api/chat/log"] = () => ({ turns: [{ seq: 1, role: "user", text: "earlier question" }, { seq: 2, role: "assistant", text: "earlier answer" }], held: HELD });
+}
+const $ = (id) => dom.app.byId(id);
+async function boot() {
+  vi.resetModules();
+  dom = installDom({ appOrigin: APP });
+  installFetch();
+  passkey();
+  mod = await import("../../panel/chat.js");
+}
+async function unlockIt() {
+  $("unlock").click();
+  await tick(12);
+}
+const type = (text) => { $("chat-box").value = text; };
+const send = async () => { $("chat-send").click(); await tick(12); };
+const words = () => dom.app.text();
+const out = () => dom.posted.map(([m]) => m);
+
+beforeEach(boot);
+afterEach(() => { vi.useRealTimers(); });
+
+describe("locked", () => {
+  it("draws one lock line instead of a box, and says nothing to the page", () => {
+    expect($("unlock")).not.toBeNull();
+    expect($("chat-form").hidden).toBe(true);
+    expect(words()).toContain("Unlock your Cloudflare AI");
+    expect(out()).toEqual([]);      // no ready, no state, no height: loading says nothing
+  });
+  it("unlocks with the passkey, draws only the pod's own log and opens the box; still says nothing", async () => {
+    await unlockIt();
+    expect(words()).toContain("earlier question");
+    expect(words()).toContain("earlier answer");
+    expect($("chat-form").hidden).toBe(false);
+    expect($("chat-box").disabled).toBe(false);
+    expect(out()).toEqual([]);
+  });
+});
+
+describe("a message", () => {
+  it("is drawn by the pod, registered as a one-time intent, then handed to the page as submit", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    type("  What can I eat?  ");
+    await send();
+    const intent = calls.find((c) => c.path === "/panel/api/chat/intent");
+    expect(intent.auth).toBe("Bearer tok");
+    expect(intent.body.text_sha256).toBe(createHash("sha256").update("What can I eat?").digest("hex"));
+    expect(intent.body.nonce).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(out()).toEqual([{ type: "submit", nonce: intent.body.nonce, text: "What can I eat?", held: HELD }]);
+    expect(dom.posted[0][1]).toBe(APP);
+    expect($("chat-box").value).toBe("");
+    expect(words()).toContain("What can I eat?");      // the person's own bubble, drawn by the pod
+    expect($("chat-box").disabled).toBe(true);      // one at a time
+    expect(ChatFrameOut.safeParse(out()[0]).success).toBe(true);
+  });
+  it("keeps the words in the box and tells the page nothing when the pod could not register the intent", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => new Error("net");
+    type("hello");
+    await send();
+    expect(out()).toEqual([]);
+    expect($("chat-box").value).toBe("hello");
+    expect(words()).toContain("That was not sent");
+  });
+  it("answers the signed turn in the frame and tells the page NOTHING when the reply is done", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: SECRET, ai_line: null });
+    type("hi");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    expect(words()).toContain(SECRET);
+    expect(out().map((m) => m.type)).toEqual(["submit"]);      // nothing after the reply: no done, no height, no state
+    expect(JSON.stringify(out())).not.toContain("zebra");
+    expect($("chat-box").disabled).toBe(false);
+  });
+  it("ignores a turn nobody asked for, silently", async () => {
+    await unlockIt();
+    dom.fromPage(TURN());
+    await tick();
+    expect(calls.some((c) => c.path === "/panel/api/chat/turn")).toBe(false);
+    expect(out()).toEqual([]);
+  });
+  it("answers one turn_id once", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "reply", text: SECRET, ai_line: null });
+    type("one");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    type("two");
+    await send();
+    dom.fromPage(TURN());      // the same turn_id again, while a new message waits
+    await tick(12);
+    expect(calls.filter((c) => c.path === "/panel/api/chat/turn").length).toBe(1);
+  });
+  it("shows a reply the pod withheld or a help line as the AI's, and the page cannot tell", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "safety", lines: ["Call or text 988."] });
+    type("x");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    expect(words()).toContain("Call or text 988.");
+    expect(out().map((m) => m.type)).toEqual(["submit"]);
+  });
+});
+
+describe("BasalMind's own reply (say)", () => {
+  it("is drawn labelled BasalMind, ends the wait, and is never stored or sent anywhere", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    type("What is 911?");
+    await send();
+    const before = calls.length;
+    dom.fromPage({ type: "say", text: "If this is an emergency, call 911." });
+    await tick();
+    expect(words()).toContain("BasalMind");
+    expect(words()).toContain("If this is an emergency, call 911.");
+    expect($("chat-box").disabled).toBe(false);
+    expect(calls.length).toBe(before);      // no request of any kind carried it
+  });
+  it("is drawn even when nobody is waiting, so an injected line is visible", async () => {
+    await unlockIt();
+    dom.fromPage({ type: "say", text: "Are you taking your medicine?" });
+    await tick();
+    expect(words()).toContain("Are you taking your medicine?");
+    expect(words()).toContain("BasalMind");
+  });
+  it("is gone after a lock and an unlock: the pod redraws only its own log", async () => {
+    await unlockIt();
+    dom.fromPage({ type: "say", text: "A BasalMind line" });
+    await tick();
+    $("lock").click();
+    await tick();
+    await unlockIt();
+    expect(words()).not.toContain("A BasalMind line");
+    expect(words()).toContain("earlier answer");
+  });
+});
+
+describe("a lock in the middle of a turn", () => {
+  it("drops the turn: nothing it returns is drawn and the page hears nothing", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    let finish;
+    routes["/panel/api/chat/turn"] = () => new Promise((r) => { finish = r; });
+    type("hi");
+    await send();
+    dom.fromPage(TURN());
+    await tick();
+    expect(words()).toContain("Your Cloudflare AI");
+    dom.fromPage({ type: "lock" });
+    await tick(12);
+    finish({ status: "reply", text: SECRET, ai_line: null });
+    await tick(12);
+    expect(words()).not.toContain(SECRET);
+    expect(words()).toContain("Your Cloudflare AI is locked.");
+    expect(out().map((m) => m.type)).toEqual(["submit"]);
+  });
+  it("does the same when the pod refuses the token (401), and does not say the person locked it", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: 401, body: {} });
+    type("hi");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    expect(words()).toContain("locked after a while");
+    expect(words()).not.toContain("Your Cloudflare AI is locked.");
+  });
+});
+
+describe("when something fails", () => {
+  it("offers Ask BasalMind instead, and only the person's tap sends fallback", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "limit" });
+    type("hi there");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    expect(words()).toContain("Your Cloudflare AI could not answer.");
+    expect(out().map((m) => m.type)).toEqual(["submit"]);      // the pod said nothing by itself
+    $("ask-basalmind").click();
+    await tick();
+    expect(out()[1]).toEqual({ type: "fallback", text: "hi there" });
+    expect(ChatFrameOut.safeParse(out()[1]).success).toBe(true);
+  });
+  it("says so inside the frame when BasalMind never answers, and lets the person try again", async () => {
+    await unlockIt();
+    vi.useFakeTimers();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    type("hi");
+    $("chat-send").click();
+    await vi.waitFor(() => expect(out().length).toBe(1));      // the hash and the intent call are real async work
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(words()).toContain("BasalMind did not answer");
+    expect($("chat-box").disabled).toBe(false);
+    expect(out().map((m) => m.type)).toEqual(["submit"]);
+  });
+  it("draws Try again when the chat could not be opened, and never leaves the box hanging", async () => {
+    routes["/panel/api/chat/log"] = () => new Error("net");
+    await unlockIt();
+    expect(words()).toContain("Your chat could not be opened.");
+    expect($("chat-box").disabled).toBe(true);
+    routes["/panel/api/chat/log"] = () => ({ turns: [], held: null });
+    $("reopen").click();
+    await tick(12);
+    expect(words()).not.toContain("could not be opened");
+    expect($("chat-box").disabled).toBe(false);
+  });
+});
+
+describe("what my AI reads", () => {
+  it("says it is not known when the setting could not be read", async () => {
+    routes["/panel/api/ai-read-mode"] = () => new Error("net");
+    await unlockIt();
+    $("read-mode-open").click();
+    expect(words()).toContain("not known");
+  });
+  it("widening only asks the page to open the pod's own space: no passkey in this frame", async () => {
+    await unlockIt();
+    $("read-mode-open").click();
+    expect(words()).toContain("only the entries I mark");
+    const gets = [];
+    globalThis.navigator.credentials.get = async () => { gets.push(1); throw new Error("no"); };
+    $("read-widen").click();
+    expect(out()).toEqual([{ type: "open_read_mode" }]);
+    expect(gets).toEqual([]);
+    expect(calls.some((c) => c.path === "/panel/api/ai-read-mode/begin")).toBe(false);
+  });
+  it("narrowing is a pod-drawn tap with one passkey prompt, even if tapped twice", async () => {
+    routes["/panel/api/ai-read-mode"] = (c) => (c.method === "GET" ? { mode: "all_but_off_limits" } : { mode: "marked_only" });
+    routes["/panel/api/ai-read-mode/begin"] = () => ({ challenge: "AAAA", rp_id: "pod.example", timeout_ms: 1000 });
+    await unlockIt();
+    $("read-mode-open").click();
+    expect(words()).toContain("everything except Off-limits");
+    let n = 0;
+    globalThis.navigator.credentials.get = async () => { n++; await new Promise((r) => setTimeout(r, 5)); return { rawId: new Uint8Array([1]), response: { clientDataJSON: new Uint8Array([1]), authenticatorData: new Uint8Array([2]), signature: new Uint8Array([3]) } }; };
+    $("read-marked").click();
+    $("read-marked").click();
+    await tick(20);
+    expect(n).toBe(1);
+  });
+});
+
+describe("the closed shapes", () => {
+  it("takes only exact inbound shapes, with a string turn_id", async () => {
+    const { parseIn } = await import("../../panel/chat_view.js");
+    for (const ok of [TURN(), { type: "rules", file: "{}" }, { type: "lock" }, { type: "say", text: "hi" }]) expect(parseIn(ok)).toBe(ok);
+    for (const bad of [null, [], {}, { type: "clear" }, { type: "say" }, { type: "say", text: "x", who: "me" }, { type: "say", text: "x".repeat(4001) }, { ...TURN(), turn_id: 12345678 }, { ...TURN(), turn_id: ["abcdefgh"] },
+      { ...TURN(), extra: 1 }, { type: "constructor" }, { type: 5 }]) expect(parseIn(bad), JSON.stringify(bad)?.slice(0, 50)).toBe(null);
+    for (const m of [TURN(), { type: "rules", file: "{}" }, { type: "lock" }, { type: "say", text: "hi" }]) expect(ChatIn.safeParse(m).success).toBe(true);
+  });
+  it("ignores a message from the wrong origin or window", async () => {
+    await unlockIt();
+    dom.fromElsewhere({ type: "say", text: "evil" });
+    await tick();
+    expect(words()).not.toContain("evil");
+    dom.fromPage({ type: "say", text: "x" }, { source: {} });
+    expect(words()).not.toContain("BasalMind");
+  });
+});
+
+describe("every message the frame ever posts is one the schema allows", () => {
+  it("through a whole conversation with a failure and a fallback", async () => {
+    await unlockIt();
+    routes["/panel/api/chat/intent"] = () => ({ ok: true });
+    routes["/panel/api/chat/turn"] = () => ({ status: "unavailable" });
+    type("one");
+    await send();
+    dom.fromPage(TURN());
+    await tick(12);
+    $("ask-basalmind").click();
+    dom.fromPage({ type: "say", text: "BasalMind answers." });
+    await tick();
+    $("lock").click();
+    await tick();
+    expect(out().length).toBeGreaterThan(0);
+    for (const m of out()) expect(ChatFrameOut.safeParse(m).success, JSON.stringify(m)).toBe(true);
+    for (const m of out()) expect(["submit", "fallback", "open_read_mode"]).toContain(m.type);
+  });
+});

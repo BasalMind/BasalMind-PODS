@@ -1,14 +1,13 @@
-// The own-AI chat ENGINE strip (the BasalMind iframe at /chat, one line above the chat box; FRAME-CONTRACT.md). Unlock with the pod's passkey, run every turn, and keep the
-// checked message channel to BasalMind's page. It draws only the lock line (height 56) or, unlocked, Clear chat + Lock (height 32). The replies are drawn by /chat/bubble frames.
-// Same rules as panel.js: the token lives in a module variable only (never browser storage), every stored value is rendered with textContent, postMessage goes to APP_ORIGIN only.
+// The own-AI chat FRAME (the BasalMind iframe at /chat, FRAME-CONTRACT.md v2): the whole conversation and the box the person types in, at a fixed size set by BasalMind's page.
+// Unlock with the pod's passkey, run every turn, and keep the checked message channel to BasalMind's page. When locked it draws one line, "Unlock your AI", instead of the box: there is
+// nothing to type, so no turn can wait. Same rules as panel.js: the token lives in a module variable only (never browser storage), every stored value is rendered with textContent,
+// postMessage goes to APP_ORIGIN only. The frame sends the page only what the person's own tap causes (chat_view.js).
 import { APP_ORIGIN } from "/assets/config.js";
 import { toB64u, fromB64u } from "/assets/b64u.js";
-import { makeChat, parseIn } from "/assets/chat_view.js";
-import { engineBus } from "/assets/chat_bus.js";
+import { makeChat, parseIn, TEXT_MAX } from "/assets/chat_view.js";
 
 const FRAMED = window.parent !== window;
 const TIMEOUT_MS = 5000;
-const H_UNLOCKED = 32, H_LOCKED = 56;      // ENGINE_HEIGHTS (schema/postmessage.js): a height that followed the conversation would tell the page about it
 const NO_KEY_HERE = "This device has no key for your pod yet. Use a device that has one.";
 const EVENT_TEXT = { passkey_added: "A device was added.", passkey_removed: "A device was removed.", recovery_used: "Recovery was used.", code_changed: "Your space was updated to a new version." };
 
@@ -16,10 +15,12 @@ let token = null;
 let view = "locked";      // locked | summary | chat
 let msg = "";
 let summary = null;
-let lastHeight = 0;
-let readMode = null;      // marked_only | all_but_off_limits; null until read
-let picking = false;      // the read-mode choice line is open (56 px)
+let lockedBecause = "";      // "" (the page just opened) | "you" | "ended": why the lock line is showing
+let readMode = null;      // marked_only | all_but_off_limits; null = not known
+let picking = false;      // the read-mode line is open
 let readMsg = "";
+let readBusy = false;
+const inflight = new Set();      // the requests running now; a lock aborts them all
 
 const send = (m) => { if (FRAMED) window.parent.postMessage(m, APP_ORIGIN); };
 
@@ -28,6 +29,7 @@ class ApiError extends Error {
 }
 async function api(path, { method = "POST", body, auth = false, timeout = TIMEOUT_MS } = {}) {
   const ctl = new AbortController();
+  inflight.add(ctl);
   const timer = setTimeout(() => ctl.abort(), timeout);
   const headers = {};
   if (method !== "GET") headers["content-type"] = "application/json";
@@ -35,10 +37,11 @@ async function api(path, { method = "POST", body, auth = false, timeout = TIMEOU
   try {
     const res = await fetch(path, { method, headers, credentials: "omit", body: method === "GET" ? undefined : JSON.stringify(body || {}), signal: ctl.signal });
     if (res.ok) return await res.json();
-    if (res.status === 401 && auth) dropToken();
+    if (res.status === 401 && auth) dropToken("ended");
     throw new ApiError(res.status);
   } finally {
     clearTimeout(timer);
+    inflight.delete(ctl);
   }
 }
 
@@ -55,38 +58,89 @@ function el(tag, props, ...kids) {
   return n;
 }
 const btn = (text, onclick, cls, extra) => el("button", { type: "button", text, onclick, class: cls || "", ...(extra || {}) });
+const sha256 = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const nonce = () => toB64u(crypto.getRandomValues(new Uint8Array(16)));      // 22 characters
 
 const app = document.getElementById("app");
 const chat = makeChat({
-  el, btn, send, api, render: () => render(), bus: engineBus(window),
+  el, btn, send, api, render: () => render(), sha256, nonce,
   unlocked: () => token !== null,
+  abort: () => { for (const c of [...inflight]) c.abort(); },
   isLost: (e) => e instanceof ApiError && e.status === 401,
 });
 
+// The box is built once and kept, so a draft survives every redraw.
+const box = el("textarea", { id: "chat-box", rows: 2, maxlength: TEXT_MAX, placeholder: "Ask your Cloudflare AI...", "aria-label": "Message to your Cloudflare AI", enterkeyhint: "send" });
+const sendBtn = btn("Send", () => submitBox(), "primary", { id: "chat-send" });
+const form = el("form", { class: "composer", id: "chat-form" }, box, sendBtn);
+form.addEventListener("submit", (e) => { e.preventDefault(); submitBox(); });
+box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitBox(); } });
+async function submitBox() {
+  if (!(await chat.submit(box.value))) return;
+  box.value = "";
+  render();
+}
+
+const shell = el("div", { class: "chat-frame" });
+const threadHost = el("div", { class: "thread-host" });
+const lowHost = el("div", { class: "low-host" });
+shell.append(threadHost, form, lowHost);
+app.append(shell);
+
 function render() {
-  app.textContent = "";
-  const ends = el("span", { class: "strip-ends" }, btn("What my AI reads", () => { picking = true; readMsg = ""; render(); }, "link", { id: "read-mode-open" }), btn("Lock", lock, "link", { id: "lock" }));
-  app.append(view === "chat" ? (picking ? readModeLine() : chat.strip(ends)) : view === "summary" ? summaryLine() : lockedLine());
-  const h = view === "chat" && !picking ? H_UNLOCKED : H_LOCKED;
-  if (h !== lastHeight) { lastHeight = h; send({ type: "height", px: h }); }
+  const log = threadHost.firstChild;
+  const atEnd = !log || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  threadHost.textContent = "";
+  lowHost.textContent = "";
+  const chatting = view === "chat";
+  form.hidden = !chatting || picking;
+  box.disabled = sendBtn.disabled = !chat.canType();
+  if (chatting) {
+    threadHost.append(chat.thread());
+    const ends = el("span", { class: "strip-ends" }, btn("What my Cloudflare AI reads", () => { picking = true; readMsg = ""; render(); }, "link", { id: "read-mode-open" }), btn("Lock", lock, "link", { id: "lock" }));
+    lowHost.append(picking ? readModeLine() : chat.controls(ends));
+  } else if (view === "summary") {
+    lowHost.append(summaryLine());
+  } else {
+    lowHost.append(lockedLine());
+  }
+  const t = threadHost.firstChild;
+  if (t && atEnd) t.scrollTop = t.scrollHeight;
 }
-// One line, 56 px: what the person needs to do. A message that is waiting is not named or counted here.
+// The lock line: what the person needs to do, and why it is locked when that was not their own tap.
 function lockedLine() {
-  return el("div", { class: "strip strip-lock" }, el("span", { class: "strip-note" + (msg ? " error" : ""), role: msg ? "alert" : null, text: msg || "Unlock your AI" }), btn("Unlock", unlock, "primary", { id: "unlock" }));
+  const why = msg || (lockedBecause === "ended" ? "Your Cloudflare AI locked after a while. Unlock it to keep chatting." : lockedBecause === "you" ? "Your Cloudflare AI is locked." : "Unlock your Cloudflare AI to chat.");
+  return el("div", { class: "strip strip-lock" }, el("span", { class: "strip-note" + (msg ? " error" : ""), role: msg ? "alert" : null, text: why }), btn("Unlock", unlock, "primary", { id: "unlock" }));
 }
-// What the person's own AI may read: a POD-drawn choice that needs a fresh passkey tap bound to the chosen mode (PODS /panel/api/ai-read-mode). BasalMind's page never draws or
-// submits it, and nothing it sends can change it.
+// Shown only when something happened since the last unlock.
+function summaryLine() {
+  const bits = [];
+  if (summary.failed_unlocks > 0) bits.push(summary.failed_unlocks + " failed unlock " + (summary.failed_unlocks === 1 ? "try" : "tries") + " since last time.");
+  for (const ev of (summary.events || []).slice(0, 2)) bits.push(EVENT_TEXT[ev.kind] || "Something changed.");
+  if ((summary.events || []).length > 2) bits.push("More changed.");
+  return el("div", { class: "strip strip-lock" }, el("span", { class: "strip-note", text: bits.join(" ") }), btn("OK", enter, "primary", { id: "ack" }));
+}
+
+// What the person's own AI may read. NARROWING (to only the entries they mark) is a pod-drawn choice here that needs a fresh passkey tap bound to the mode (PODS /panel/api/ai-read-mode).
+// WIDENING (to everything except Off-limits) is never done inside this frame: a frame tap could be overlaid by the page around it. The strip only asks the page to open the pod's own
+// top-level space (open_read_mode, no words); the tap that widens happens there. Nothing BasalMind sends can change the mode.
 function readModeLine() {
-  const now = readMode === "all_but_off_limits" ? "Now: everything except Off-limits." : "Now: only entries I mark.";
-  return el("div", { class: "strip strip-lock" }, el("span", { class: "strip-note" + (readMsg ? " error" : ""), role: readMsg ? "alert" : null, text: readMsg || "My AI may read: " + now }),
-    btn("All but Off-limits", () => chooseReadMode("all_but_off_limits"), "link", { id: "read-all" }), btn("Only marked", () => chooseReadMode("marked_only"), "link", { id: "read-marked" }),
+  const wide = readMode === "all_but_off_limits";
+  const now = readMode === null ? "What my Cloudflare AI reads: not known right now." : wide ? "My Cloudflare AI reads everything except Off-limits." : "My Cloudflare AI reads only the entries I mark.";
+  return el("div", { class: "strip strip-lock" }, el("span", { class: "strip-note" + (readMsg ? " error" : ""), role: readMsg ? "alert" : null, text: readMsg || now }),
+    wide ? btn("Only marked", () => chooseReadMode("marked_only"), "link", { id: "read-marked", disabled: readBusy })
+      : btn("Change in my space", () => { picking = false; send({ type: "open_read_mode" }); render(); }, "link", { id: "read-widen" }),
     btn("Back", () => { picking = false; readMsg = ""; render(); }, "link", { id: "read-back" }));
 }
 async function loadReadMode() {
-  try { readMode = (await api("/panel/api/ai-read-mode", { method: "GET", auth: true })).mode; } catch (e) { /* the line says "only entries I mark" until it is known */ }
+  readMode = null;
+  try { readMode = (await api("/panel/api/ai-read-mode", { method: "GET", auth: true })).mode; } catch (e) { /* the line says "not known" until it is */ }
 }
 async function chooseReadMode(mode) {
+  if (readBusy) return;
+  readBusy = true;
   readMsg = "";
+  render();
   try {
     const begin = await api("/panel/api/ai-read-mode/begin", { auth: true, body: { mode } });
     const out = await api("/panel/api/ai-read-mode", { auth: true, body: { mode, assertion: await assertion(begin) } });
@@ -95,6 +149,7 @@ async function chooseReadMode(mode) {
   } catch (e) {
     readMsg = e && e.name === "NotAllowedError" ? NO_KEY_HERE : "That didn't work. Try again.";
   }
+  readBusy = false;
   render();
 }
 async function assertion(begin) {
@@ -102,15 +157,6 @@ async function assertion(begin) {
     hints: ["client-device", "hybrid"] } });
   const r = cred.response;
   return { challenge: begin.challenge, credential_id: toB64u(cred.rawId), client_data_json: toB64u(r.clientDataJSON), authenticator_data: toB64u(r.authenticatorData), signature: toB64u(r.signature) };
-}
-
-// Shown only when something happened since the last unlock.
-function summaryLine() {
-  const bits = [];
-  if (summary.failed_unlocks > 0) bits.push(summary.failed_unlocks + " failed unlock " + (summary.failed_unlocks === 1 ? "try" : "tries") + " since last time.");
-  for (const ev of (summary.events || []).slice(0, 2)) bits.push(EVENT_TEXT[ev.kind] || "Something changed.");
-  if ((summary.events || []).length > 2) bits.push("More changed.");
-  return el("div", { class: "strip strip-lock" }, el("span", { class: "strip-note", text: bits.join(" ") }), btn("OK", enter, "primary", { id: "ack" }));
 }
 
 async function enter() {
@@ -137,7 +183,6 @@ async function unlock() {
     msg = e && e.name === "NotAllowedError" ? NO_KEY_HERE : "That didn't work. Try again.";
     return render();
   }
-  send({ type: "state", state: "unlocked" });
   if (summary.failed_unlocks > 0 || (summary.events || []).length) {
     view = "summary";
     return render();
@@ -145,21 +190,22 @@ async function unlock() {
   return enter();
 }
 
-function dropToken() {
-  const was = token !== null;
+// why: "you" = the person tapped Lock, "ended" = the session ran out or the pod refused the token. A lock in the middle of a turn drops it and shows nothing of its reply.
+function dropToken(why) {
   token = null;
   summary = null;
-  chat.reset();
   picking = false;
   readMode = null;
+  readBusy = false;
+  chat.reset();
   view = "locked";
-  if (was) send({ type: "state", state: "locked" });
+  lockedBecause = why;
   render();
 }
 async function lock() {
   msg = "";
   if (token) await api("/panel/api/lock", { auth: true }).catch(() => {});
-  dropToken();
+  dropToken("you");
 }
 
 window.addEventListener("message", (event) => {
@@ -167,9 +213,9 @@ window.addEventListener("message", (event) => {
   const m = parseIn(event.data);
   if (!m) return;
   if (m.type === "lock") lock();
+  else if (m.type === "say") chat.say(m);
   else if (m.type === "turn") chat.turn(m);
   else if (token) chat.rules(m);
 });
 
 render();
-send({ type: "state", state: "locked" });      // every load starts locked: no token survives a reload

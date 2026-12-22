@@ -52,28 +52,28 @@ export const PanelIn = z.union([
   z.strictObject({ type: z.literal("smart_search_ok"), nonce: z.uuid(), version: z.string().check(z.regex(/^[A-Za-z0-9._-]{1,40}$/)) }),
 ]);
 
-// ---- Seamless own-AI chat (FRAME-CONTRACT.md v1, L-a). Two pod frames in BasalMind's chat thread: the ENGINE strip (/chat) and one BUBBLE (/chat/bubble#t=<turn_id>) per own-AI
-// reply. NO message below has a text field: reply words never reach BasalMind's page. Only an opaque turn_id crosses. A test pins the exact members of each union.
+// ---- Seamless own-AI chat (FRAME-CONTRACT.md v2, L-a). ONE pod frame (/chat), a fixed size chosen by BasalMind's page from its own layout only, draws the whole own-AI conversation AND the
+// box the person types in. The frame sends out ONLY what the person's own tap causes: no message exists for a reply finishing, a length, a height, a load, an error or a lock. A test pins
+// the exact members of each union and that no field of an outbound message can carry anything but the person's own typed words.
 const TurnId = () => z.string().check(z.regex(/^[A-Za-z0-9_-]{8,64}$/));
 const Held = () => z.nullable(z.string().check(z.regex(/^[0-9a-f]{64}$/)));
-// The only heights a frame may announce. ENGINE: 32 = unlocked (Clear chat / Lock), 56 = the lock line. BUBBLE: the smallest step that fits (above 440 the bubble scrolls inside).
-export const ENGINE_HEIGHTS = [32, 56];
-export const BUBBLE_HEIGHTS = [56, 88, 120, 152, 184, 248, 312, 440];
+export const SAY_MAX = 4000;
+export const TEXT_MAX = 4000;
 
-// BasalMind's page -> the engine frame (the page's signed hand-off, the signed rule file, sign-out). There is no "clear": nothing the page sends can change or delete pod state.
+// BasalMind's page -> the chat frame: the signed hand-off, the signed rule file, sign-out, and `say`: one reply of BasalMind's own, shown and forgotten (display-only: never stored, never
+// given to the model, never able to change or delete pod state). There is no "clear", no "show" and no way to draw a line as the person.
 export const ChatIn = z.union([
   z.strictObject({ type: z.literal("turn"), turn_id: TurnId(), payload: z.string().check(z.minLength(1), z.maxLength(45_000)), signature: z.string().check(z.minLength(1), z.maxLength(400)) }),
   z.strictObject({ type: z.literal("rules"), file: z.string().check(z.minLength(1), z.maxLength(300_000)) }),
   z.strictObject({ type: z.literal("lock") }),
+  z.strictObject({ type: z.literal("say"), text: z.string().check(z.minLength(1), z.maxLength(SAY_MAX)) }),
 ]);
-// The engine frame -> BasalMind's page.
-export const ChatEngineOut = z.union([
-  z.strictObject({ type: z.literal("ready"), held: Held() }),
-  z.strictObject({ type: z.literal("state"), state: z.enum(["locked", "unlocked"]) }),
-  z.strictObject({ type: z.literal("done"), turn_id: TurnId(), answered: z.boolean(), need_bundle: z.boolean(), held: Held() }),
-  z.strictObject({ type: z.literal("height"), px: z.union(ENGINE_HEIGHTS.map((h) => z.literal(h))) }),
-]);
-// A bubble frame -> BasalMind's page. Steps, not pixels: the page learns only the rough length of the reply.
-export const ChatBubbleOut = z.union([
-  z.strictObject({ type: z.literal("bubble_height"), turn_id: TurnId(), px: z.union(BUBBLE_HEIGHTS.map((h) => z.literal(h))) }),
+// The chat frame -> BasalMind's page. Each one is caused by the person's own tap in the frame.
+//   submit    : Send in the pod's box. The person's own words, a fresh nonce the pod registered with itself, and the hash of the bundle the pod holds.
+//   fallback  : "Ask BasalMind instead", tapped on a line the pod drew when it could not answer. The same words again; BasalMind answers and keeps it. The reason is never said.
+//   open_read_mode : "Change in my space": the PAGE opens the pod's own top-level space (a tap there cannot be overlaid by the page); no allow-popups.
+export const ChatFrameOut = z.union([
+  z.strictObject({ type: z.literal("submit"), nonce: z.string().check(z.regex(/^[A-Za-z0-9_-]{22}$/)), text: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)), held: Held() }),
+  z.strictObject({ type: z.literal("fallback"), text: z.string().check(z.minLength(1), z.maxLength(TEXT_MAX)) }),
+  z.strictObject({ type: z.literal("open_read_mode") }),
 ]);
